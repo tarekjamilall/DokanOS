@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import BlockPageBuilder from './BlockPageBuilder';
 
 type HeaderLink = {
   label: string;
@@ -15,21 +16,19 @@ type PageOption = {
 
 type SiteBuilderTabProps = {
   domain?: string;
-  activeSubTab?: 'branding' | 'header' | 'footer' | 'css' | 'navigation' | 'conversion' | any;
+  activeSubTab?: 'branding' | 'header' | 'footer' | 'css' | 'blocks' | any;
 };
 
 export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }: SiteBuilderTabProps) {
-  // Map initial subtab props to internal state
-  const getInitialSubTab = (tabInput?: string): 'branding' | 'header' | 'footer' | 'css' => {
-    if (tabInput === 'navigation') return 'header';
-    if (tabInput === 'conversion') return 'header';
+  const getInitialSubTab = (tabInput?: string): 'branding' | 'header' | 'footer' | 'css' | 'blocks' => {
+    if (tabInput === 'blocks' || tabInput === 'landing-pages' || tabInput === 'conversion') return 'blocks';
     if (tabInput === 'branding' || tabInput === 'header' || tabInput === 'footer' || tabInput === 'css') {
       return tabInput;
     }
     return 'header';
   };
 
-  const [subTab, setSubTab] = useState<'branding' | 'header' | 'footer' | 'css'>(
+  const [subTab, setSubTab] = useState<'branding' | 'header' | 'footer' | 'css' | 'blocks'>(
     getInitialSubTab(activeSubTab)
   );
   const [saving, setSaving] = useState(false);
@@ -51,7 +50,7 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     brandLogo: '',
     favicon: '',
     primaryColor: '#8A1538',
-    headerLayout: 'layout-1', // layout-1 | layout-2 | layout-3
+    headerLayout: 'layout-1',
     showAnnouncement: true,
     announcementText: '🎉 ক্যাশ অন ডেলিভারি (COD) সুবিধা উপলব্ধ | সারা বাংলাদেশে দ্রুত ডেলিভারি',
     announcementBg: '#0f172a',
@@ -84,12 +83,10 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Sync subTab state when activeSubTab prop changes
   useEffect(() => {
     setSubTab(getInitialSubTab(activeSubTab));
   }, [activeSubTab]);
 
-  // Load Existing Theme Settings & Tenant Pages
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -111,7 +108,6 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     if (domain) loadData();
   }, [domain]);
 
-  // Save Theme Settings to API
   const handleSaveTheme = async () => {
     setSaving(true);
     try {
@@ -134,7 +130,6 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     }
   };
 
-  // Menu Link Handlers
   const handleAddLink = () => {
     setTheme({
       ...theme,
@@ -174,24 +169,23 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
 
   return (
     <div className="space-y-6 font-sans text-[#3B3433]">
-      {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 bg-[#8A1538] text-white text-xs font-black px-5 py-3.5 rounded-2xl shadow-2xl animate-bounce">
           {toastMsg}
         </div>
       )}
 
-      {/* Header Action Bar */}
+      {/* Top Action Bar */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-black text-[#3B3433]">🧭 Global Site & Navigation Builder</h2>
+            <h2 className="text-base font-black text-[#3B3433]">🧭 Global Site & Page Builder Suite</h2>
             <span className="text-[9px] bg-[#8A1538] text-white font-extrabold px-2 py-0.5 rounded-full uppercase">
-              SUITE V2.0
+              V2.0 LIVE
             </span>
           </div>
           <p className="text-[11px] text-stone-400 font-mono mt-0.5">
-            Manage Logo, Theme Colors, Navigation Links, Header Layouts & Footer Settings
+            Manage Navigation, Branding, Header/Footer & Flexible Section Block Builder
           </p>
         </div>
 
@@ -208,10 +202,11 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
       {/* Sub-Tabs Selector Bar */}
       <div className="bg-white p-2 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center gap-1.5 overflow-x-auto text-xs font-bold">
         {[
-          { id: 'header', label: '🧭 ১. হেডার ও নেভিগেশন ম্যানেজার' },
+          { id: 'header', label: '🧭 ১. হেডার ও নেভিগেশন' },
           { id: 'branding', label: '🎨 ২. ব্র্যান্ডিং ও কালার' },
           { id: 'footer', label: '📌 ৩. ফুটার সেটিং' },
-          { id: 'css', label: '💻 ৪. কাস্টম সিএসএস ও কোড' },
+          { id: 'css', label: '💻 ৪. কাস্টম সিএসএস' },
+          { id: 'blocks', label: '🧩 ৫. পেজ সেকশন ব্লক বিল্ডার (Block Builder)' },
         ].map((tabItem) => (
           <button
             key={tabItem.id}
@@ -228,10 +223,9 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
         ))}
       </div>
 
-      {/* SUB-TAB 1: HEADER & DYNAMIC NAVIGATION MANAGER */}
+      {/* SUB-TAB 1: HEADER & NAVIGATION */}
       {subTab === 'header' && (
         <div className="space-y-6">
-          {/* Header Layout Picker */}
           <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
             <h3 className="font-extrabold text-sm text-stone-900 border-b pb-3">
               📐 হেডার লেআউট স্টাইল (Header Layout Style)
@@ -265,7 +259,6 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
             </div>
           </div>
 
-          {/* Dynamic Navigation Menu Items Manager */}
           <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
@@ -368,69 +361,6 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
               ))}
             </div>
           </div>
-
-          {/* Notice Bar Settings */}
-          <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-extrabold text-sm text-stone-900">📢 টপ অ্যানাউন্সমেন্ট বার (Notice Bar)</h3>
-              <input
-                type="checkbox"
-                checked={theme.showAnnouncement}
-                onChange={(e) => setTheme({ ...theme, showAnnouncement: e.target.checked })}
-                className="w-5 h-5 text-[#8A1538] rounded cursor-pointer"
-              />
-            </div>
-
-            {theme.showAnnouncement && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-bold">
-                <div className="md:col-span-2">
-                  <label className="block text-stone-800 mb-1">নোটিশ মেসেজ (Text)</label>
-                  <input
-                    type="text"
-                    value={theme.announcementText}
-                    onChange={(e) => setTheme({ ...theme, announcementText: e.target.value })}
-                    className="w-full px-3.5 py-2.5 border border-stone-300 rounded-xl text-stone-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-stone-800 mb-1">ব্যাকগ্রাউন্ড কালার</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={theme.announcementBg}
-                      onChange={(e) => setTheme({ ...theme, announcementBg: e.target.value })}
-                      className="w-9 h-9 rounded-lg border-0 cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={theme.announcementBg}
-                      onChange={(e) => setTheme({ ...theme, announcementBg: e.target.value })}
-                      className="px-3 py-1.5 border border-stone-300 rounded-lg font-mono text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-stone-800 mb-1">টেক্সট কালার</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={theme.announcementTextColor}
-                      onChange={(e) => setTheme({ ...theme, announcementTextColor: e.target.value })}
-                      className="w-9 h-9 rounded-lg border-0 cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={theme.announcementTextColor}
-                      onChange={(e) => setTheme({ ...theme, announcementTextColor: e.target.value })}
-                      className="px-3 py-1.5 border border-stone-300 rounded-lg font-mono text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -517,6 +447,11 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
             />
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB 5: PAGE SECTION BLOCK BUILDER & FLEXIBLE BLANK SECTION */}
+      {subTab === 'blocks' && (
+        <BlockPageBuilder domain={domain} pageSlug="home" />
       )}
     </div>
   );
