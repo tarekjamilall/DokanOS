@@ -166,6 +166,15 @@ export interface User {
  */
 export interface Tenant {
   id: string;
+  themeConfig?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   planSummary?: string | null;
   name: string;
   slug: string;
@@ -225,6 +234,10 @@ export interface Tenant {
     allowPremiumTemplates?: boolean | null;
   };
   status?: ('active' | 'trial' | 'suspended') | null;
+  customLimits?: {
+    productLimit?: number | null;
+    storageLimitMB?: number | null;
+  };
   updatedAt: string;
   createdAt: string;
 }
@@ -596,6 +609,7 @@ export interface UsersSelect<T extends boolean = true> {
  * via the `definition` "tenants_select".
  */
 export interface TenantsSelect<T extends boolean = true> {
+  themeConfig?: T;
   planSummary?: T;
   name?: T;
   slug?: T;
@@ -641,6 +655,12 @@ export interface TenantsSelect<T extends boolean = true> {
         allowPremiumTemplates?: T;
       };
   status?: T;
+  customLimits?:
+    | T
+    | {
+        productLimit?: T;
+        storageLimitMB?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
 }

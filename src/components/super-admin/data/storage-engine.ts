@@ -269,7 +269,7 @@ export const StorageEngine = {
     const current = StorageEngine.getStores();
     const updated = current.map(s => {
       if (s.id === storeId) {
-        const nextStatus = s.status === 'active' ? 'suspended' : 'active';
+        const nextStatus: StoreTenant['status'] = s.status === 'active' ? 'suspended' : 'active';
         return { ...s, status: nextStatus };
       }
       return s;

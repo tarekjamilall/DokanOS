@@ -31,7 +31,7 @@ export async function getTenantThemeConfig(tenantId: string) {
       success: true,
       tenantName: tenant.name,
       slug: tenant.slug,
-      themeConfig: tenant.themeConfig || null,
+      themeConfig: (tenant.themeConfig as Record<string, any>) || null,
     };
   } catch (err: any) {
     return {

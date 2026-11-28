@@ -106,6 +106,10 @@ export const Tenants: CollectionConfig = {
   },
   fields: [
     {
+      name: 'themeConfig',
+      type: 'json',
+    },
+    {
       name: 'planSummary',
       type: 'text',
       label: 'Selected Plan Summary',
@@ -209,5 +213,6 @@ export const Tenants: CollectionConfig = {
       defaultValue: 'active',
       admin: { position: 'sidebar' },
     },
+    { name: 'customLimits', type: 'group', fields: [{ name: 'productLimit', type: 'number' }, { name: 'storageLimitMB', type: 'number' },], },
   ],
 };

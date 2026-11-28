@@ -56,7 +56,7 @@ export default function StoreSimulatorModal({ store, onClose }: Props) {
             </div>
             <div className="p-4 rounded-2xl bg-white border border-[#ece9f0] text-xs font-semibold space-y-1.5 text-left">
               <div className="flex justify-between"><span>অ্যাক্টিভ থিম:</span><span className="font-bold text-[#42216b]">{store.theme}</span></div>
-              <div className="flex justify-between"><span>প্যাকেজ প্ল্যান:</span><span className="font-bold text-[#169b62]">{store.plan}</span></div>
+              <div className="flex justify-between"><span>প্যাকেজ প্ল্যান:</span><span className="font-bold text-[#169b62]">{typeof store.plan === 'string' ? store.plan : store.plan?.name || 'Pro'}</span></div>
               <div className="flex justify-between"><span>ক্যাটালগ প্রডাক্টস:</span><span className="font-bold">{store.productCount} টি</span></div>
               <div className="flex justify-between"><span>অর্ডার সংখ্যা:</span><span className="font-bold">{store.orderCount} টি</span></div>
             </div>
