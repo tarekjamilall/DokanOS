@@ -7,6 +7,26 @@ export const Orders: CollectionConfig = {
     useAsTitle: 'orderNumber',
     defaultColumns: ['orderNumber', 'customerName', 'customerPhone', 'grandTotal', 'orderStatus', 'paymentStatus', 'tenant', 'createdAt'],
   },
+  access: {
+    read: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
+    create: ({ req: { user } }) => user?.role === 'super-admin',
+    update: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
+    delete: ({ req: { user } }) => user?.role === 'super-admin',
+  },
   hooks: {
     beforeChange: [
       ({ data }) => {

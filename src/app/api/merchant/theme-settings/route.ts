@@ -1,6 +1,15 @@
+// src/app/api/merchant/theme-settings/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
+import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
+
+function sanitizeCustomCss(css: string): string {
+  if (!css) return '';
+  return css
+    .replace(/<\/?style[^>]*>/gi, '')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/javascript:/gi, '');
+}
 
 // 🔍 1. GET: টেন্যান্টের থিম ও ব্রান্ডিং সেটিংস লোড
 export async function GET(request: Request) {
@@ -12,19 +21,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant: any = tenantQuery.docs[0];
+    const tenant: any = auth.tenant;
 
     return NextResponse.json({
       success: true,
@@ -33,7 +35,9 @@ export async function GET(request: Request) {
         favicon: tenant.favicon || '',
         primaryColor: tenant.primaryColor || '#8A1538',
         showAnnouncement: tenant.showAnnouncement ?? true,
-        announcementText: tenant.announcementText || '🎉 ক্যাশ অন ডেলিভারি (COD) সুবিধা উপলব্ধ | সারা বাংলাদেশে দ্রুত ডেলিভারি',
+        announcementText:
+          tenant.announcementText ||
+          '🎉 ক্যাশ অন ডেলিভারি (COD) সুবিধা উপলব্ধ | সারা বাংলাদেশে দ্রুত ডেলিভারি',
         announcementBg: tenant.announcementBg || '#0f172a',
         announcementTextColor: tenant.announcementTextColor || '#ffffff',
         headerLinks: tenant.headerLinks || [
@@ -44,7 +48,9 @@ export async function GET(request: Request) {
         ],
         helplinePhone: tenant.helplinePhone || tenant.whatsappNumber || '01700000000',
         stickyHeader: tenant.stickyHeader ?? true,
-        footerAboutText: tenant.footerAboutText || 'আমরা প্রিমিয়াম মানের পণ্য এবং সেরা কাস্টমার সার্ভিস প্রদান করতে প্রতিশ্রুতিবদ্ধ।',
+        footerAboutText:
+          tenant.footerAboutText ||
+          'আমরা প্রিমিয়াম মানের পণ্য এবং সেরা কাস্টমার সার্ভিস প্রদান করতে প্রতিশ্রুতিবদ্ধ।',
         supportPhone: tenant.supportPhone || '01700000000',
         supportEmail: tenant.supportEmail || 'support@example.com',
         address: tenant.address || 'ঢাকা, বাংলাদেশ',
@@ -63,7 +69,7 @@ export async function GET(request: Request) {
   }
 }
 
-// ➕ 2. POST: থিম কাস্টমাইজেশন ডাটাবেসে সেভ ও পাবলিশ করা (Steps 193-196)
+// ➕ 2. POST: থিম কাস্টমাইজেশন ডাটাবেসে সেভ ও পাবলিশ করা
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -73,48 +79,51 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন ও থিম সেটিংস আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
+    const tenant: any = auth.tenant;
 
-    const updatedTenant = await payload.update({
+    const updateData: Record<string, any> = {
+      brandLogo: themeSettings.brandLogo,
+      favicon: themeSettings.favicon,
+      primaryColor: themeSettings.primaryColor,
+      showAnnouncement: themeSettings.showAnnouncement,
+      announcementText: themeSettings.announcementText,
+      announcementBg: themeSettings.announcementBg,
+      announcementTextColor: themeSettings.announcementTextColor,
+      headerLinks: themeSettings.headerLinks,
+      helplinePhone: themeSettings.helplinePhone,
+      stickyHeader: themeSettings.stickyHeader,
+      footerAboutText: themeSettings.footerAboutText,
+      supportPhone: themeSettings.supportPhone,
+      supportEmail: themeSettings.supportEmail,
+      address: themeSettings.address,
+      copyrightText: themeSettings.copyrightText,
+      facebookUrl: themeSettings.facebookUrl,
+      instagramUrl: themeSettings.instagramUrl,
+      youtubeUrl: themeSettings.youtubeUrl,
+      showTrustBadges: themeSettings.showTrustBadges,
+      customCss: sanitizeCustomCss(themeSettings.customCss || ''),
+    };
+
+    // 🔒 XSS প্রতিরোধ: শুধুমাত্র সুপার অ্যাডমিন customScripts পরিবর্তন করতে পারবেন
+    if (auth.user.role === 'super-admin' && themeSettings.customScripts !== undefined) {
+      updateData.customScripts = themeSettings.customScripts;
+    }
+
+    const updatedTenant = await auth.payload.update({
       collection: 'tenants',
       id: tenant.id,
-      data: {
-        brandLogo: themeSettings.brandLogo,
-        favicon: themeSettings.favicon,
-        primaryColor: themeSettings.primaryColor,
-        showAnnouncement: themeSettings.showAnnouncement,
-        announcementText: themeSettings.announcementText,
-        announcementBg: themeSettings.announcementBg,
-        announcementTextColor: themeSettings.announcementTextColor,
-        headerLinks: themeSettings.headerLinks,
-        helplinePhone: themeSettings.helplinePhone,
-        stickyHeader: themeSettings.stickyHeader,
-        footerAboutText: themeSettings.footerAboutText,
-        supportPhone: themeSettings.supportPhone,
-        supportEmail: themeSettings.supportEmail,
-        address: themeSettings.address,
-        copyrightText: themeSettings.copyrightText,
-        facebookUrl: themeSettings.facebookUrl,
-        instagramUrl: themeSettings.instagramUrl,
-        youtubeUrl: themeSettings.youtubeUrl,
-        showTrustBadges: themeSettings.showTrustBadges,
-        customCss: themeSettings.customCss,
-        customScripts: themeSettings.customScripts,
-      },
+      data: updateData,
       overrideAccess: true,
     });
+
+    if (tenant.slug) {
+      await revalidateTenantStorefront(tenant.slug);
+    }
 
     return NextResponse.json({
       success: true,

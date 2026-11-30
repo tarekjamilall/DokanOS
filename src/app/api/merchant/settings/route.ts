@@ -1,6 +1,7 @@
+// src/app/api/merchant/settings/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
+import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
 
 // 🔍 1. GET: টেন্যান্টের মার্কেটিং ট্র্যাকিং ও এপিআই সেটিংস লোড
 export async function GET(request: Request) {
@@ -12,19 +13,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant: any = tenantQuery.docs[0];
+    const tenant: any = auth.tenant;
 
     return NextResponse.json({
       success: true,
@@ -52,19 +46,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant: any = tenantQuery.docs[0];
+    const tenant: any = auth.tenant;
 
     let updatedTokens = tenant.apiTokens || [];
     if (newApiToken) {
@@ -82,12 +69,16 @@ export async function POST(request: Request) {
       updateData.apiTokens = updatedTokens;
     }
 
-    const updatedTenant = await payload.update({
+    const updatedTenant = await auth.payload.update({
       collection: 'tenants',
       id: tenant.id,
       data: updateData,
       overrideAccess: true,
     });
+
+    if (tenant.slug) {
+      await revalidateTenantStorefront(tenant.slug);
+    }
 
     return NextResponse.json({
       success: true,

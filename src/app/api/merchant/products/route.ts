@@ -1,6 +1,7 @@
+// src/app/api/merchant/products/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
+import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
 
 export async function POST(request: Request) {
   try {
@@ -37,22 +38,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    // 🔒 ১. সেশন ও টেন্যান্ট মালিকানা যাচাই
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
+    const tenant = auth.tenant;
 
-    // 2. Clean ASCII Slug Generation
+    // ২. Clean ASCII Slug Generation
     const rawSlug = slug || title;
     const finalSlug = rawSlug
       .toLowerCase()
@@ -60,7 +54,7 @@ export async function POST(request: Request) {
       .replace(/-+/g, '-')
       .replace(/^-+|-+$/g, '');
 
-    // 3. Process & Sanitize Gallery Images (Fixes Image Uri Error)
+    // ৩. Process & Sanitize Gallery Images
     const mainImageUrl = image || featuredImage || '';
     const allImages: { url: string }[] = [];
 
@@ -78,10 +72,10 @@ export async function POST(request: Request) {
     }
 
     if (allImages.length === 0) {
-      allImages.push({ url: '[suspicious link removed]' });
+      allImages.push({ url: '/placeholder-product.png' });
     }
 
-    // 4. Transform Attributes (Fixes 'অ্যাট্রিবিউট অপশনসমূহ' Mismatch Error)
+    // ৪. Transform Attributes
     let formattedAttributes: any[] = [];
     const isVariableProduct = (productType || type) === 'variable';
 
@@ -98,13 +92,17 @@ export async function POST(request: Request) {
       }
     }
 
-    // 5. Transform Variations
+    // ৫. Transform Variations
     let formattedVariations: any[] = [];
     if (isVariableProduct && Array.isArray(variations)) {
       formattedVariations = variations.map((v: any) => ({
         sku: v.sku || '',
-        color: v.attributes?.find((a: any) => a.attrName === 'Color' || a.attrName === 'color')?.option || '',
-        size: v.attributes?.find((a: any) => a.attrName === 'Size' || a.attrName === 'size')?.option || '',
+        color:
+          v.attributes?.find((a: any) => a.attrName === 'Color' || a.attrName === 'color')
+            ?.option || '',
+        size:
+          v.attributes?.find((a: any) => a.attrName === 'Size' || a.attrName === 'size')
+            ?.option || '',
         price: Number(v.price) || Number(price),
         regularPrice: Number(v.regularPrice || v.price) || Number(price),
         stockQuantity: Number(v.stockQuantity) || 5,
@@ -112,8 +110,8 @@ export async function POST(request: Request) {
       }));
     }
 
-    // 6. Create Product Document in Payload CMS
-    const newProduct = await payload.create({
+    // ৬. Create Product Document in Payload CMS
+    const newProduct = await auth.payload.create({
       collection: 'products',
       data: {
         title,
@@ -142,6 +140,10 @@ export async function POST(request: Request) {
       },
       overrideAccess: true,
     });
+
+    if (tenant.slug) {
+      await revalidateTenantStorefront(tenant.slug);
+    }
 
     return NextResponse.json({
       success: true,

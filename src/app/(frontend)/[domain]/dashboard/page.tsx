@@ -1,7 +1,8 @@
+// src/app/(frontend)/[domain]/dashboard/page.tsx
 import React from 'react';
-import { notFound } from 'next/navigation';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { headers } from 'next/headers';
+import { notFound, redirect } from 'next/navigation';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 import MerchantAdminSuite from './MerchantAdminSuite';
 
 type Props = {
@@ -12,36 +13,37 @@ type Props = {
 
 export default async function MerchantDashboardPage({ params }: Props) {
   const { domain } = await params;
-  const payload = await getPayload({ config: configPromise });
+  const headersList = await headers();
 
-  let tenant: any = null;
+  const auth = await verifyMerchantAccess(headersList, domain);
 
-  // 🔍 ১. টেন্যান্ট ডাটাবেসে আছে কিনা খোঁজা (Subdomain Slug অথবা Custom Domain দিয়ে)
-  try {
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: {
-        or: [
-          { slug: { equals: domain } },
-          { customDomain: { equals: domain } },
-        ],
-      },
-      overrideAccess: true,
-    });
-
-    if (tenantQuery.docs && tenantQuery.docs.length > 0) {
-      tenant = tenantQuery.docs[0];
+  if (!auth.authorized) {
+    if (auth.status === 401) {
+      const host = (headersList.get('host') || '').split(':')[0].toLowerCase();
+      const isRootHost = host === 'localhost' || host === '127.0.0.1';
+      redirect(isRootHost ? `/${domain}/login` : '/login');
     }
-  } catch (error) {
-    console.error('Error fetching tenant for dashboard:', error);
+    if (auth.status === 403) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-stone-50 font-sans p-4">
+          <div className="max-w-md text-center space-y-3 bg-white p-8 rounded-2xl shadow-sm border border-stone-200">
+            <span className="text-4xl">🔒</span>
+            <h1 className="text-lg font-black text-stone-900">ড্যাশবোর্ড অ্যাক্সেস অনুমতি নেই</h1>
+            <p className="text-xs text-stone-500">{auth.error}</p>
+          </div>
+        </div>
+      );
+    }
+    return notFound();
   }
 
-  // 🔒 ২. ডাটাবেসে নিবন্ধিত মার্চেন্ট না থাকলে সরাসরি Next.js 404 পেজে পাঠাবে
+  const payload = auth.payload;
+  const tenant = auth.tenant;
+
   if (!tenant) {
     return notFound();
   }
 
-  // 🔒 ৩. মার্চেন্ট অ্যাকাউন্ট সাসপেন্ডেড থাকলে ড্যাশবোর্ড অ্যাক্সেস বন্ধ দেখাবে
   if (tenant.status === 'suspended') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-50 font-sans p-4">
@@ -62,54 +64,47 @@ export default async function MerchantDashboardPage({ params }: Props) {
   let coupons: any[] = [];
   let pages: any[] = [];
 
-  // 📦 ৪. নিবন্ধিত মার্চেন্টের ডাটাবেস ডাটা ফেচ করা
   try {
-    // 1. Fetch Orders
-    const orderQuery = await payload.find({
-      collection: 'orders',
-      where: { tenant: { equals: tenant.id } },
-      limit: 100,
-      sort: '-createdAt',
-      overrideAccess: true,
-    });
+    const [orderQuery, productQuery, catQuery, couponQuery, pageQuery] = await Promise.all([
+      payload.find({
+        collection: 'orders',
+        where: { tenant: { equals: tenant.id } },
+        limit: 100,
+        sort: '-createdAt',
+        overrideAccess: true,
+      }),
+      payload.find({
+        collection: 'products',
+        where: { tenant: { equals: tenant.id } },
+        limit: 100,
+        sort: '-createdAt',
+        depth: 2,
+        overrideAccess: true,
+      }),
+      payload.find({
+        collection: 'categories',
+        where: { tenant: { equals: tenant.id } },
+        limit: 100,
+        overrideAccess: true,
+      }),
+      payload.find({
+        collection: 'coupons',
+        where: { tenant: { equals: tenant.id } },
+        limit: 100,
+        overrideAccess: true,
+      }),
+      payload.find({
+        collection: 'pages',
+        where: { tenant: { equals: tenant.id } },
+        limit: 100,
+        overrideAccess: true,
+      }),
+    ]);
+
     orders = orderQuery.docs;
-
-    // 2. Fetch Products (With depth: 2 for category & media details)
-    const productQuery = await payload.find({
-      collection: 'products',
-      where: { tenant: { equals: tenant.id } },
-      limit: 100,
-      sort: '-createdAt',
-      depth: 2,
-      overrideAccess: true,
-    });
     products = productQuery.docs;
-
-    // 3. Fetch Categories
-    const catQuery = await payload.find({
-      collection: 'categories',
-      where: { tenant: { equals: tenant.id } },
-      limit: 100,
-      overrideAccess: true,
-    });
     categories = catQuery.docs;
-
-    // 4. Fetch Coupons
-    const couponQuery = await payload.find({
-      collection: 'coupons',
-      where: { tenant: { equals: tenant.id } },
-      limit: 100,
-      overrideAccess: true,
-    });
     coupons = couponQuery.docs;
-
-    // 5. Fetch Pages
-    const pageQuery = await payload.find({
-      collection: 'pages',
-      where: { tenant: { equals: tenant.id } },
-      limit: 100,
-      overrideAccess: true,
-    });
     pages = pageQuery.docs;
   } catch (error) {
     console.error('Error loading merchant admin suite data:', error);

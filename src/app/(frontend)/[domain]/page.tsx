@@ -1,7 +1,10 @@
+// src/app/(frontend)/[domain]/page.tsx
 import React from 'react';
 import { notFound } from 'next/navigation';
+import { unstable_cache } from 'next/cache';
 import { getPayload } from 'payload';
 import configPromise from '@/payload.config';
+import { getTenantByDomain } from '@/lib/tenant/getTenantByDomain';
 import StorefrontClient from './StorefrontClient';
 
 type Props = {
@@ -18,29 +21,8 @@ export default async function TenantStorefrontPage({ params, searchParams }: Pro
   const { category } = await searchParams;
   const payload = await getPayload({ config: configPromise });
 
-  let tenant: any = null;
-  let products: any[] = [];
-  let categories: any[] = [];
-
-  // 🔍 ১. টেন্যান্ট ডাটাবেসে আছে কিনা খোঁজা
-  try {
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: {
-        or: [
-          { slug: { equals: domain } },
-          { customDomain: { equals: domain } },
-        ],
-      },
-      overrideAccess: true,
-    });
-
-    if (tenantQuery.docs && tenantQuery.docs.length > 0) {
-      tenant = tenantQuery.docs[0];
-    }
-  } catch (error) {
-    console.error('Error fetching tenant:', error);
-  }
+  // 🔍 ১. ক্যাশড টেন্যান্ট রেজোলিউশন
+  const tenant: any = await getTenantByDomain(payload, domain);
 
   // 🔒 ২. ডাটাবেসে নিবন্ধিত টেন্যান্ট না থাকলে 404
   if (!tenant) {
@@ -62,39 +44,59 @@ export default async function TenantStorefrontPage({ params, searchParams }: Pro
     );
   }
 
-  // 📦 ৪. নিবন্ধিত টেন্যান্টের ক্যাটাগরি ও প্রোডাক্ট লোড করা
-  try {
-    const catQuery = await payload.find({
-      collection: 'categories',
-      where: {
-        tenant: { equals: tenant.id },
-      },
-      overrideAccess: true,
-    });
-    categories = catQuery.docs;
+  const tenantTag = `tenant-${tenant.slug || domain}`;
+  const activeCat = category || 'all';
 
-    const productWhere: any = {
-      tenant: { equals: tenant.id },
-    };
+  // 📦 ৪. ক্যাশড ক্যাটাগরি ও প্রোডাক্ট লোড (সর্বোচ্চ ১০০ প্রোডাক্ট লিমিটসহ)
+  const getCachedStorefrontData = unstable_cache(
+    async () => {
+      try {
+        const catQuery = await payload.find({
+          collection: 'categories',
+          where: {
+            tenant: { equals: tenant.id },
+          },
+          limit: 200,
+          overrideAccess: true,
+        });
+        const loadedCategories = catQuery.docs || [];
 
-    if (category && category !== 'all') {
-      const selectedCat = categories.find((c: any) => c.slug === category);
-      if (selectedCat) {
-        productWhere.category = { equals: selectedCat.id };
+        const productWhere: any = {
+          tenant: { equals: tenant.id },
+        };
+
+        if (activeCat !== 'all') {
+          const selectedCat = loadedCategories.find((c: any) => c.slug === activeCat);
+          if (selectedCat) {
+            productWhere.category = { equals: selectedCat.id };
+          }
+        }
+
+        const productQuery = await payload.find({
+          collection: 'products',
+          where: productWhere,
+          limit: 100,
+          depth: 2,
+          overrideAccess: true,
+        });
+
+        return {
+          categories: loadedCategories,
+          products: productQuery.docs || [],
+        };
+      } catch (error) {
+        console.error('Error fetching storefront categories/products:', error);
+        return { categories: [], products: [] };
       }
+    },
+    ['storefront-home', String(tenant.id), activeCat],
+    {
+      revalidate: 300,
+      tags: [tenantTag],
     }
+  );
 
-    const productQuery = await payload.find({
-      collection: 'products',
-      where: productWhere,
-      depth: 2,
-      overrideAccess: true,
-    });
-    products = productQuery.docs;
-  } catch (error) {
-    console.error('Error fetching storefront categories/products:', error);
-  }
-
+  const { categories, products } = await getCachedStorefrontData();
   const storeName = tenant?.name || domain.toUpperCase();
 
   return (
@@ -104,7 +106,7 @@ export default async function TenantStorefrontPage({ params, searchParams }: Pro
       tenant={tenant}
       products={products}
       categories={categories}
-      activeCategory={category || 'all'}
+      activeCategory={activeCat}
     />
   );
 }

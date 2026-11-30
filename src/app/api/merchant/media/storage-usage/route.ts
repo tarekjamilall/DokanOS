@@ -1,6 +1,6 @@
+// src/app/api/merchant/media/storage-usage/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 export async function GET(request: Request) {
   try {
@@ -11,26 +11,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant & Dynamic Plan Storage Limit
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-    
-    // ⚡ ZERO HARDCODING: Dynamically read storageLimitMB from Tenant Subscription Plan
-    const maxStorageMB = tenant.subscriptionPlan?.storageLimitMB ?? 500;
+    const tenant = auth.tenant;
+    const maxStorageMB =
+      tenant.customLimits?.storageLimitMB ??
+      tenant.subscriptionPlan?.storageLimitMB ??
+      500;
 
-    // 2. Aggregate Total File Size from Media Collection
-    const mediaDocs = await payload.find({
+    const mediaDocs = await auth.payload.find({
       collection: 'media',
       where: {
         and: [
@@ -42,7 +34,10 @@ export async function GET(request: Request) {
       overrideAccess: true,
     });
 
-    const totalSizeBytes = mediaDocs.docs.reduce((sum: number, item: any) => sum + (Number(item.fileSize) || 0), 0);
+    const totalSizeBytes = mediaDocs.docs.reduce(
+      (sum: number, item: any) => sum + (Number(item.fileSize) || 0),
+      0
+    );
     const usedStorageMB = Number((totalSizeBytes / (1024 * 1024)).toFixed(2));
     const percentage = Math.min(100, Math.round((usedStorageMB / maxStorageMB) * 100));
 

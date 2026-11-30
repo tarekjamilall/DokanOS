@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { StoreTenant, StoreStatus } from '../types/super-admin';
-import { UserCheck, ExternalLink, Globe, AlertCircle, RefreshCw } from 'lucide-react';
+import { getStoreDisplayDomain } from '@/lib/tenant/domains';
+import { UserCheck, ExternalLink, Globe, AlertCircle, RefreshCw, Palette } from 'lucide-react';
 
 interface Props {
   stores: any[];
@@ -52,8 +53,7 @@ export default function StoresDirectoryTab({
   const handleAccessAdmin = async (store: any) => {
     setActionLoadingId(store.id);
     try {
-      // রিয়েল টোকেনলেস বা সেশন রিডাইরেক্ট (টেন্যান্ট মার্চেন্ট অ্যাডমিনের রাউটে নিয়ে যাবে)
-      const targetUrl = `/admin?tenant=${store.slug || store.id}`;
+      const targetUrl = `/${store.slug}/dashboard?impersonated=true`;
       window.open(targetUrl, '_blank');
     } finally {
       setActionLoadingId(null);
@@ -70,9 +70,8 @@ export default function StoresDirectoryTab({
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${
-                statusFilter === st ? 'bg-[#42216b] text-[#b8e637] shadow-xs' : 'text-[#898493] hover:text-[#282433]'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${statusFilter === st ? 'bg-[#42216b] text-[#b8e637] shadow-xs' : 'text-[#898493] hover:text-[#282433]'
+                }`}
             >
               {st === 'all' ? `সব স্টোর (${stores.length})` : st}
             </button>
@@ -132,7 +131,9 @@ export default function StoresDirectoryTab({
                       <div className="font-extrabold text-[#282433]">{s.name}</div>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-[11px] text-[#42216b] font-mono">
-                          {s.slug}.dokanos.com
+                          <span className="text-[11px] text-[#42216b] font-mono">
+                            {getStoreDisplayDomain(s)}
+                          </span>
                         </span>
                         {s.customDomain && (
                           <span className="inline-flex items-center gap-0.5 text-[10px] text-[#169b62] bg-[#169b62]/10 px-1.5 py-0.2 rounded font-mono font-bold">
@@ -185,14 +186,12 @@ export default function StoresDirectoryTab({
                       <button
                         type="button"
                         onClick={() => onToggleStatus(s.id)}
-                        className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold capitalize cursor-pointer px-2 py-1 rounded-lg transition hover:bg-black/5 ${
-                          s.status === 'active' ? 'text-[#169b62]' : s.status === 'expired' ? 'text-[#d84a56]' : 'text-[#d98b18]'
-                        }`}
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold capitalize cursor-pointer px-2 py-1 rounded-lg transition hover:bg-black/5 ${s.status === 'active' ? 'text-[#169b62]' : s.status === 'expired' ? 'text-[#d84a56]' : 'text-[#d98b18]'
+                          }`}
                         title="ক্লিক করে স্ট্যাটাস সক্রিয় বা সাসপেন্ড করুন"
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          s.status === 'active' ? 'bg-[#169b62]' : s.status === 'expired' ? 'bg-[#d84a56]' : 'bg-[#d98b18]'
-                        }`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'active' ? 'bg-[#169b62]' : s.status === 'expired' ? 'bg-[#d84a56]' : 'bg-[#d98b18]'
+                          }`} />
                         {s.status || 'active'}
                       </button>
                     </td>
@@ -207,6 +206,16 @@ export default function StoresDirectoryTab({
                       >
                         Limit +
                       </button>
+                      <a
+                        href={`/ctrl-hq-99/builder/${s.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#f0ecf6] hover:bg-[#42216b] text-[#42216b] hover:text-[#b8e637] text-[11px] font-bold transition inline-flex items-center gap-1"
+                        title="আলাদা উইন্ডোতে সাইট এডিটর খুলুন"
+                      >
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>Edit Site</span>
+                      </a>
 
                       <button
                         type="button"

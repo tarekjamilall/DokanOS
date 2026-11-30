@@ -1,11 +1,12 @@
+// src/collections/Media.ts
 import type { CollectionConfig } from 'payload';
 
 export const Media: CollectionConfig = {
   slug: 'media',
   upload: {
-    // staticDir সরিয়ে রিমোট ক্লাউড স্টোরেজ ব্যবহারের উপযোগী করা হয়েছে
+    // staticDir সরিয়ে রিমোট ক্লাউড স্টোরেজ ব্যবহারের উপযোগী করা হয়েছে (SVG XSS বন্ধ)
     adminThumbnail: 'card',
-    mimeTypes: ['image/*'],
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'],
   },
   admin: {
     useAsTitle: 'alt',
@@ -13,6 +14,33 @@ export const Media: CollectionConfig = {
   },
   access: {
     read: () => true, // পাবলিক সিডিএন রিড অ্যাকসেস
+    create: ({ req: { user } }) => Boolean(user?.role === 'super-admin' || user?.tenant),
+    update: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
+    delete: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
+  },
+  hooks: {
+    beforeChange: [
+      ({ data, req }) => {
+        if (req.user && req.user.role === 'tenant-admin' && req.user.tenant) {
+          data.tenant = typeof req.user.tenant === 'object' ? req.user.tenant.id : req.user.tenant;
+        }
+        return data;
+      },
+    ],
   },
   fields: [
     {

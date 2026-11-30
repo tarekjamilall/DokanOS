@@ -1,127 +1,93 @@
+// src/app/api/merchant/coupons/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
-// 🇧🇩 Bengali to English / Romanized Slug Generator Helper
-function bnToEnSlug(text: string): string {
-  if (!text) return '';
-  const bnMap: Record<string, string> = {
-    'অ': 'o', 'আ': 'a', 'ই': 'i', 'ঈ': 'ee', 'উ': 'u', 'ঊ': 'oo', 'ঋ': 'ri',
-    'এ': 'e', 'ঐ': 'oi', 'ও': 'o', 'ঔ': 'ou',
-    'ক': 'k', 'খ': 'kh', 'গ': 'g', 'ঘ': 'gh', 'ঙ': 'ng',
-    'চ': 'ch', 'ছ': 'chh', 'জ': 'j', 'ঝ': 'jh', 'ঞ': 'n',
-    'ট': 't', 'ঠ': 'th', 'ড': 'd', 'ঢ': 'dh', 'ণ': 'n',
-    'ত': 't', 'থ': 'th', 'দ': 'd', 'ধ': 'dh', 'ন': 'n',
-    'প': 'p', 'ফ': 'f', 'ব': 'b', 'ভ': 'v', 'ম': 'm',
-    'য': 'j', 'র': 'r', 'ল': 'l', 'শ': 'sh', 'ষ': 'sh', 'স': 's', 'হ': 'h',
-    'ড়': 'r', 'ঢ়': 'rh', 'য়': 'y', 'ৎ': 't', 'ং': 'ng', 'ঃ': 'h', 'ঁ': '',
-    'া': 'a', 'ি': 'i', 'ী': 'ee', 'ু': 'u', 'ূ': 'oo', 'ৃ': 'ri',
-    'ে': 'e', 'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou', '্': '',
-    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9'
-  };
-
-  let converted = '';
-  const str = text.trim().toLowerCase();
-  for (let i = 0; i < str.length; i++) {
-    const char = str[i];
-    converted += bnMap[char] !== undefined ? bnMap[char] : char;
-  }
-  return converted
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-// 🔍 1. GET: টেন্যান্টের সকল ক্যাটাগরি ডাটাবেস থেকে ফেচ করা
+// 🔍 1. GET: টেন্যান্টের কুপন তালিকা লোড
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const domain = searchParams.get('domain');
 
     if (!domain) {
-      return NextResponse.json({ error: 'টেন্যান্ট ডোমেইন (domain) প্যারামিটার আবশ্যক।' }, { status: 400 });
+      return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // 2. Fetch Categories for Tenant (with depth: 1 for parent population)
-    const categoriesDoc = await payload.find({
-      collection: 'categories',
-      where: { tenant: { equals: tenant.id } },
-      limit: 200,
-      depth: 1,
+    const couponsDoc = await auth.payload.find({
+      collection: 'coupons',
+      where: { tenant: { equals: auth.tenant.id } },
+      limit: 100,
       overrideAccess: true,
     });
 
     return NextResponse.json({
       success: true,
-      categories: categoriesDoc.docs,
+      coupons: couponsDoc.docs,
     });
   } catch (error: any) {
-    console.error('Category Fetch Error:', error);
-    return NextResponse.json({ error: 'ক্যাটাগরি লোড করতে সমস্যা হয়েছে।' }, { status: 500 });
+    console.error('Coupons Fetch Error:', error);
+    return NextResponse.json({ error: 'কুপন লোড করতে সমস্যা হয়েছে।' }, { status: 500 });
   }
 }
 
-// ➕ 2. POST: নতুন ক্যাটাগরি তৈরি ও সেভ করা (Step 95 & 97)
+// ➕ 2. POST: নতুন কুপন সেভ করা
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { domain, name, slug, parentId, parent, description } = body;
+    const {
+      domain,
+      code,
+      discountType = 'percentage',
+      discountValue,
+      minOrderAmount = 0,
+      expirationDate,
+    } = await request.json();
 
-    if (!domain || !name) {
-      return NextResponse.json({ error: 'ক্যাটাগরির নাম ও টেন্যান্ট ডোমেইন আবশ্যক।' }, { status: 400 });
+    if (!domain || !code || !discountValue) {
+      return NextResponse.json(
+        { error: 'কুপন কোড, ডিসকাউন্টের পরিমাণ ও টেন্যান্ট ডোমেইন আবশ্যক।' },
+        { status: 400 }
+      );
     }
 
-    const payload = await getPayload({ config: configPromise });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
 
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
+    const tenant = auth.tenant;
+    const upperCode = String(code).toUpperCase().trim();
+
+    // Check duplicate code
+    const existingCoupon = await auth.payload.find({
+      collection: 'coupons',
+      where: {
+        and: [
+          { tenant: { equals: tenant.id } },
+          { code: { equals: upperCode } },
+        ],
+      },
       overrideAccess: true,
     });
 
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    if (existingCoupon.docs && existingCoupon.docs.length > 0) {
+      return NextResponse.json(
+        { error: 'এই কোডটির একটি কুপন ইতিমধ্যেই ডাটাবেসে রয়েছে!' },
+        { status: 400 }
+      );
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // 2. Slug Generation
-    const rawSlug = slug || bnToEnSlug(name);
-    const finalSlug = rawSlug
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-+|-+$/g, '') || `cat-${Date.now()}`;
-
-    // 3. Parent Relationship (Payload Categories Schema uses field 'parent')
-    const parentRef = parentId || parent || undefined;
-
-    // 4. Create Category Document
-    const newCategory = await payload.create({
-      collection: 'categories',
+    const newCoupon = await auth.payload.create({
+      collection: 'coupons',
       data: {
-        name: name.trim(),
-        slug: finalSlug,
-        parent: parentRef || undefined,
-        description: description ? description.trim() : '',
+        code: upperCode,
+        discountType,
+        discountValue: Number(discountValue),
+        minOrderAmount: Number(minOrderAmount),
+        expirationDate: expirationDate ? new Date(expirationDate).toISOString() : undefined,
         tenant: tenant.id,
       },
       overrideAccess: true,
@@ -129,39 +95,67 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      category: newCategory,
-      message: '🎉 ক্যাটাগরি সফলভাবে তৈরি করা হয়েছে!',
+      coupon: newCoupon,
+      message: '🎉 কুপন সফলভাবে ডাটাবেসে তৈরি হয়েছে!',
     });
   } catch (error: any) {
-    console.error('Category Create Error:', error);
-    return NextResponse.json({ error: error.message || 'ক্যাটাগরি তৈরি করতে সমস্যা হয়েছে।' }, { status: 500 });
+    console.error('Merchant Coupon Creation Error:', error);
+    return NextResponse.json(
+      { error: error.message || 'কুপন তৈরি করতে সমস্যা হয়েছে।' },
+      { status: 500 }
+    );
   }
 }
 
-// 🗑️ 3. DELETE: ক্যাটাগরি স্থায়ীভাবে ডিলিট করা
+// 🗑️ 3. DELETE: কুপন ডিলিট করা (মালিকানা যাচাইসহ)
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
+    const domain = searchParams.get('domain');
 
     if (!id) {
-      return NextResponse.json({ error: 'ক্যাটাগরি আইডি আবশ্যক।' }, { status: 400 });
+      return NextResponse.json({ error: 'কুপন আইডি আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
 
-    await payload.delete({
-      collection: 'categories',
+    const existing = await auth.payload.findByID({
+      collection: 'coupons',
+      id,
+      overrideAccess: true,
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'কুপন খুঁজে পাওয়া যায়নি।' }, { status: 404 });
+    }
+
+    if (auth.user.role !== 'super-admin') {
+      const couponTenantId =
+        typeof existing.tenant === 'object' ? existing.tenant?.id : existing.tenant;
+      if (!auth.tenant || String(couponTenantId) !== String(auth.tenant.id)) {
+        return NextResponse.json(
+          { error: 'আপনি অন্য স্টোরের কুপন ডিলিট করতে পারবেন না।' },
+          { status: 403 }
+        );
+      }
+    }
+
+    await auth.payload.delete({
+      collection: 'coupons',
       id,
       overrideAccess: true,
     });
 
     return NextResponse.json({
       success: true,
-      message: 'ক্যাটাগরি সফলভাবে মুছে ফেলা হয়েছে!',
+      message: 'কুপন সফলভাবে মুছে ফেলা হয়েছে!',
     });
   } catch (error: any) {
-    console.error('Category Delete Error:', error);
-    return NextResponse.json({ error: 'ক্যাটাগরি ডিলিট করতে সমস্যা হয়েছে।' }, { status: 500 });
+    console.error('Coupon Delete Error:', error);
+    return NextResponse.json({ error: 'কুপন ডিলিট করতে সমস্যা হয়েছে।' }, { status: 500 });
   }
 }

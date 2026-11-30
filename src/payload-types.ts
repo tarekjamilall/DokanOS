@@ -178,6 +178,7 @@ export interface Tenant {
   planSummary?: string | null;
   name: string;
   slug: string;
+  rootDomain?: string | null;
   customDomain?: string | null;
   domainVerified?: boolean | null;
   merchantEmail: string;
@@ -613,6 +614,7 @@ export interface TenantsSelect<T extends boolean = true> {
   planSummary?: T;
   name?: T;
   slug?: T;
+  rootDomain?: T;
   customDomain?: T;
   domainVerified?: T;
   merchantEmail?: T;

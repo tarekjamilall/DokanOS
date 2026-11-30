@@ -3,6 +3,7 @@
 
 import React, { useState } from 'react';
 import { HardDrive, AlertTriangle, Cpu, Layers, Server, ShieldAlert } from 'lucide-react';
+import { getStoreDisplayDomain } from '@/lib/tenant/domains';
 
 interface Props {
   stores: any[];
@@ -195,7 +196,7 @@ export default function CapacityResourcesTab({ stores = [], onOpenLimitModal }: 
                     <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
                       <td className="py-4 px-6">
                         <div className="font-bold text-[#282433]">{s.name}</div>
-                        <div className="text-[11px] text-[#42216b] font-mono">{s.slug}.dokanos.com</div>
+                        <div className="text-[11px] text-[#42216b] font-mono">{getStoreDisplayDomain(s)}</div>
                       </td>
                       <td className="py-4 px-6">
                         <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#f0ecf6] text-[#42216b]">
@@ -256,7 +257,7 @@ export default function CapacityResourcesTab({ stores = [], onOpenLimitModal }: 
                 return (
                   <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
                     <td className="py-4 px-6 font-bold text-[#282433]">{s.name}</td>
-                    <td className="py-4 px-6 font-mono text-[#42216b]">{s.slug}.dokanos.com</td>
+                    <td className="py-4 px-6 font-mono text-[#42216b]">{getStoreDisplayDomain(s)}</td>
                     <td className="py-4 px-6 font-mono">
                       {sUsed} MB / {sLimit} MB
                     </td>

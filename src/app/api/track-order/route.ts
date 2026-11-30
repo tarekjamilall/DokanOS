@@ -1,9 +1,41 @@
+// src/app/api/track-order/route.ts
 import { NextResponse } from 'next/server';
 import { getPayload } from 'payload';
 import configPromise from '@/payload.config';
+import { getTenantByDomain } from '@/lib/tenant/getTenantByDomain';
+import { checkRateLimit, getClientIp } from '@/lib/security/rateLimit';
+
+function maskName(name: string): string {
+  if (!name) return '***';
+  const parts = name.trim().split(/\s+/);
+  return parts
+    .map((part) => (part.length <= 2 ? `${part[0]}*` : `${part.slice(0, 2)}${'*'.repeat(Math.min(4, part.length - 2))}`))
+    .join(' ');
+}
+
+function maskPhone(phone: string): string {
+  if (!phone || phone.length < 6) return '***********';
+  return `${phone.slice(0, 3)}*****${phone.slice(-3)}`;
+}
+
+function maskAddress(address: string): string {
+  if (!address) return '***';
+  const trimmed = address.trim();
+  if (trimmed.length <= 10) return '********';
+  return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
+}
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request.headers);
+    const rate = checkRateLimit(`track:${ip}`, 20, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'অতিরিক্ত ট্র্যাকিং রিকোয়েস্ট পাঠানো হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।' },
+        { status: 429 }
+      );
+    }
+
     const { domain, searchQuery } = await request.json();
 
     if (!domain || !searchQuery) {
@@ -14,23 +46,14 @@ export async function POST(request: Request) {
     }
 
     const payload = await getPayload({ config: configPromise });
+    const tenant: any = await getTenantByDomain(payload, domain);
 
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: {
-        slug: { equals: domain },
-      },
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
+    if (!tenant) {
       return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
     }
 
-    const tenant = tenantQuery.docs[0];
-    const cleanQuery = searchQuery.trim();
+    const cleanQuery = String(searchQuery).trim();
 
-    // 2. Search Orders by Order Number OR Phone Number
     const ordersQuery = await payload.find({
       collection: 'orders',
       where: {
@@ -46,6 +69,7 @@ export async function POST(request: Request) {
       },
       sort: '-createdAt',
       limit: 10,
+      overrideAccess: true,
     });
 
     if (!ordersQuery.docs || ordersQuery.docs.length === 0) {
@@ -55,12 +79,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Return sanitized tracking docs
     const trackedOrders = ordersQuery.docs.map((ord: any) => ({
       orderNumber: ord.orderNumber,
-      customerName: ord.customerName,
-      customerPhone: ord.customerPhone,
-      deliveryAddress: ord.deliveryAddress,
+      customerName: maskName(ord.customerName || ''),
+      customerPhone: maskPhone(ord.customerPhone || ''),
+      deliveryAddress: maskAddress(ord.deliveryAddress || ''),
       orderStatus: ord.orderStatus,
       grandTotal: ord.grandTotal,
       paymentMethod: ord.paymentMethod,

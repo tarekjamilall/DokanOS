@@ -1,4 +1,6 @@
+// src/app/(frontend)/[domain]/[slug]/page.tsx
 import React from 'react';
+import { unstable_cache } from 'next/cache';
 import { getPayload } from 'payload';
 import configPromise from '@/payload.config';
 import Link from 'next/link';
@@ -17,84 +19,104 @@ export default async function CustomDynamicPage({ params }: Props) {
   const { domain, slug } = await params;
   const payload = await getPayload({ config: configPromise });
 
+  const tenant: any = await getTenantByDomain(payload, domain);
+
   let pageData: any = null;
   let productData: SingleProductType | null = null;
-  let tenant: any = null;
 
-  try {
-    // ⚡ 1. Dual Domain Resolver (Supports both Subdomain & Custom Domain)
-    tenant = await getTenantByDomain(payload, domain);
+  if (tenant) {
+    const tenantTag = `tenant-${tenant.slug || domain}`;
 
-    if (tenant) {
-      // 2. Check if slug belongs to a Product
-      const productQuery = await payload.find({
-        collection: 'products',
-        where: {
-          tenant: { equals: tenant.id },
-          slug: { equals: slug },
-        },
-        overrideAccess: true,
-      });
+    const getCachedSlugData = unstable_cache(
+      async () => {
+        try {
+          const productQuery = await payload.find({
+            collection: 'products',
+            where: {
+              tenant: { equals: tenant.id },
+              slug: { equals: slug },
+            },
+            limit: 1,
+            overrideAccess: true,
+          });
 
-      if (productQuery.docs && productQuery.docs.length > 0) {
-        const rawProd: any = productQuery.docs[0];
+          if (productQuery.docs && productQuery.docs.length > 0) {
+            return { type: 'product' as const, doc: productQuery.docs[0] };
+          }
 
-        let categoryName = 'Uncategorized';
-        if (rawProd.category) {
-          categoryName = typeof rawProd.category === 'object' ? rawProd.category.name : 'Category';
+          const pageQuery = await payload.find({
+            collection: 'pages',
+            where: {
+              tenant: { equals: tenant.id },
+              slug: { equals: slug },
+            },
+            limit: 1,
+            overrideAccess: true,
+          });
+
+          if (pageQuery.docs && pageQuery.docs.length > 0) {
+            return { type: 'page' as const, doc: pageQuery.docs[0] };
+          }
+
+          return null;
+        } catch (error) {
+          console.error('Error fetching dynamic slug data:', error);
+          return null;
         }
-
-        let images: string[] = [];
-        if (Array.isArray(rawProd.images) && rawProd.images.length > 0) {
-          images = rawProd.images.map((imgObj: any) =>
-            typeof imgObj === 'string' ? imgObj : imgObj.url || '/placeholder-product.png'
-          );
-        } else if (rawProd.featuredImage) {
-          images = [rawProd.featuredImage];
-        } else {
-          images = ['/placeholder-product.png'];
-        }
-
-        const inStock =
-          rawProd.inventory?.stockStatus === 'in_stock' ||
-          rawProd.inventory?.stockStatus === 'instock' ||
-          (rawProd.inventory?.stockQuantity ?? rawProd.stockQuantity ?? 1) > 0;
-
-        productData = {
-          id: rawProd.id,
-          title: rawProd.title || rawProd.name || 'Untitled Product',
-          slug: rawProd.slug,
-          categoryName,
-          price: Number(rawProd.price) || 0,
-          regularPrice: rawProd.regularPrice ? Number(rawProd.regularPrice) : undefined,
-          inStock,
-          images,
-          description: rawProd.description || rawProd.shortDescription || 'কোনো বিস্তারিত বিবরণ দেওয়া হয়নি।',
-          features: Array.isArray(rawProd.features)
-            ? rawProd.features.map((f: any) => (typeof f === 'string' ? f : f.featureText))
-            : [],
-          sizes: [],
-          colors: [],
-          variations: [],
-        };
-      } else {
-        // 3. Check if slug belongs to a Custom or Legal Page
-        const pageQuery = await payload.find({
-          collection: 'pages',
-          where: {
-            tenant: { equals: tenant.id },
-            slug: { equals: slug },
-          },
-          overrideAccess: true,
-        });
-
-        if (pageQuery.docs && pageQuery.docs.length > 0) {
-          pageData = pageQuery.docs[0];
-        }
+      },
+      ['storefront-slug', String(tenant.id), slug],
+      {
+        revalidate: 300,
+        tags: [tenantTag],
       }
+    );
+
+    const resolved = await getCachedSlugData();
+
+    if (resolved?.type === 'product') {
+      const rawProd: any = resolved.doc;
+
+      let categoryName = 'Uncategorized';
+      if (rawProd.category) {
+        categoryName = typeof rawProd.category === 'object' ? rawProd.category.name : 'Category';
+      }
+
+      let images: string[] = [];
+      if (Array.isArray(rawProd.images) && rawProd.images.length > 0) {
+        images = rawProd.images.map((imgObj: any) =>
+          typeof imgObj === 'string' ? imgObj : imgObj.url || '/placeholder-product.png'
+        );
+      } else if (rawProd.featuredImage) {
+        images = [rawProd.featuredImage];
+      } else {
+        images = ['/placeholder-product.png'];
+      }
+
+      const inStock =
+        rawProd.inventory?.stockStatus === 'in_stock' ||
+        rawProd.inventory?.stockStatus === 'instock' ||
+        (rawProd.inventory?.stockQuantity ?? rawProd.stockQuantity ?? 1) > 0;
+
+      productData = {
+        id: rawProd.id,
+        title: rawProd.title || rawProd.name || 'Untitled Product',
+        slug: rawProd.slug,
+        categoryName,
+        price: Number(rawProd.price) || 0,
+        regularPrice: rawProd.regularPrice ? Number(rawProd.regularPrice) : undefined,
+        inStock,
+        images,
+        description: rawProd.description || rawProd.shortDescription || 'কোনো বিস্তারিত বিবরণ দেওয়া হয়নি।',
+        features: Array.isArray(rawProd.features)
+          ? rawProd.features.map((f: any) => (typeof f === 'string' ? f : f.featureText))
+          : [],
+        sizes: [],
+        colors: [],
+        variations: [],
+      };
+    } else if (resolved?.type === 'page') {
+      pageData = resolved.doc;
     }
-  } catch (error) {
-    console.error('Error fetching dynamic slug data:', error);
   }
 
   if (productData) {

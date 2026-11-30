@@ -1,6 +1,6 @@
+// src/app/api/merchant/brands/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 // 🔍 1. GET: ব্র্যান্ডস ফেচ করা
 export async function GET(request: Request) {
@@ -12,21 +12,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // Note: If you have a separate brands collection or store brands in products/taxonomies
     return NextResponse.json({
       success: true,
       brands: [],
@@ -47,16 +37,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ব্র্যান্ডের নাম ও ডোমেইন আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
     const finalSlug = (slug || name)
@@ -68,7 +51,7 @@ export async function POST(request: Request) {
       success: true,
       brand: {
         id: `brand-${Date.now()}`,
-        name: name.trim(),
+        name: String(name).trim(),
         slug: finalSlug,
         website: website || '',
         description: description || '',

@@ -2,6 +2,9 @@
 import type { CollectionConfig } from 'payload';
 import { createDefaultPages } from '../lib/tenant/createDefaultPages';
 
+const superAdminOnlyUpdate = ({ req: { user } }: any) => user?.role === 'super-admin';
+const superAdminOnlyRead = ({ req: { user } }: any) => user?.role === 'super-admin';
+
 export const Tenants: CollectionConfig = {
   slug: 'tenants',
   admin: {
@@ -108,12 +111,14 @@ export const Tenants: CollectionConfig = {
     {
       name: 'themeConfig',
       type: 'json',
+      access: { update: superAdminOnlyUpdate },
     },
     {
       name: 'planSummary',
       type: 'text',
       label: 'Selected Plan Summary',
       admin: { readOnly: true },
+      access: { update: superAdminOnlyUpdate },
     },
     {
       type: 'tabs',
@@ -122,13 +127,46 @@ export const Tenants: CollectionConfig = {
           label: 'Store Details & Custom Domain',
           fields: [
             { name: 'name', type: 'text', required: true, label: 'Store / Brand Name' },
-            { name: 'slug', type: 'text', required: true, unique: true, label: 'Subdomain Slug' },
-            { name: 'customDomain', type: 'text', unique: true, index: true, label: 'Custom Domain (e.g. mybrand.com)' },
-            { name: 'domainVerified', type: 'checkbox', defaultValue: false, label: 'Custom Domain DNS Verified' },
+            {
+              name: 'slug',
+              type: 'text',
+              required: true,
+              unique: true,
+              label: 'Subdomain Slug',
+              access: { update: superAdminOnlyUpdate },
+            },
+            {
+              name: 'rootDomain',
+              type: 'text',
+              defaultValue: 'primewv.com',
+              label: 'Platform Root Domain',
+              access: { update: superAdminOnlyUpdate },
+            },
+            {
+              name: 'customDomain',
+              type: 'text',
+              unique: true,
+              index: true,
+              label: 'Custom Domain (e.g. mybrand.com)',
+              access: { update: superAdminOnlyUpdate },
+            },
+            {
+              name: 'domainVerified',
+              type: 'checkbox',
+              defaultValue: false,
+              label: 'Custom Domain DNS Verified',
+              access: { update: superAdminOnlyUpdate },
+            },
             {
               type: 'row',
               fields: [
-                { name: 'merchantEmail', type: 'email', required: true, label: 'Merchant Owner Email' },
+                {
+                  name: 'merchantEmail',
+                  type: 'email',
+                  required: true,
+                  label: 'Merchant Owner Email',
+                  access: { update: superAdminOnlyUpdate },
+                },
                 { name: 'contactPhone', type: 'text', label: 'Merchant Mobile Number' },
               ],
             },
@@ -137,6 +175,7 @@ export const Tenants: CollectionConfig = {
               type: 'text',
               label: 'Merchant Initial Password',
               defaultValue: () => `Store@${Math.floor(100000 + Math.random() * 900000)}`,
+              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
             },
           ],
         },
@@ -165,10 +204,20 @@ export const Tenants: CollectionConfig = {
             { name: 'customCss', type: 'textarea', label: 'Custom CSS Styles' },
             { name: 'customScripts', type: 'textarea', label: 'Custom Header Scripts' },
             { name: 'metaPixelId', type: 'text', label: 'Meta (Facebook) Pixel ID' },
-            { name: 'facebookCapiToken', type: 'text', label: 'Facebook Conversion API (CAPI) Token' },
+            {
+              name: 'facebookCapiToken',
+              type: 'text',
+              label: 'Facebook Conversion API (CAPI) Token',
+              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
+            },
             { name: 'gtmContainerId', type: 'text', label: 'Google Tag Manager Container ID' },
             { name: 'ga4MeasurementId', type: 'text', label: 'Google Analytics 4 Measurement ID' },
-            { name: 'apiTokens', type: 'json', label: 'API Secret Tokens' },
+            {
+              name: 'apiTokens',
+              type: 'json',
+              label: 'API Secret Tokens',
+              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
+            },
             { name: 'headerLinks', type: 'json', label: 'Header Navigation Links' },
           ],
         },
@@ -186,11 +235,13 @@ export const Tenants: CollectionConfig = {
               ],
               defaultValue: 'starter',
               required: true,
+              access: { update: superAdminOnlyUpdate },
             },
             {
               name: 'subscriptionPlan',
               type: 'group',
               admin: { condition: (data) => data?.planType === 'custom' },
+              access: { update: superAdminOnlyUpdate },
               fields: [
                 { name: 'maxProducts', type: 'number', defaultValue: 50 },
                 { name: 'storageLimitMB', type: 'number', defaultValue: 250 },
@@ -212,7 +263,16 @@ export const Tenants: CollectionConfig = {
       ],
       defaultValue: 'active',
       admin: { position: 'sidebar' },
+      access: { update: superAdminOnlyUpdate },
     },
-    { name: 'customLimits', type: 'group', fields: [{ name: 'productLimit', type: 'number' }, { name: 'storageLimitMB', type: 'number' },], },
+    {
+      name: 'customLimits',
+      type: 'group',
+      access: { update: superAdminOnlyUpdate },
+      fields: [
+        { name: 'productLimit', type: 'number' },
+        { name: 'storageLimitMB', type: 'number' },
+      ],
+    },
   ],
 };

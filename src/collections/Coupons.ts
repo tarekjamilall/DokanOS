@@ -1,3 +1,4 @@
+// src/collections/Coupons.ts
 import type { CollectionConfig } from 'payload';
 
 export const Coupons: CollectionConfig = {
@@ -13,9 +14,9 @@ export const Coupons: CollectionConfig = {
         const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
         return { tenant: { equals: tenantId } };
       }
-      return true; // Public check during checkout
+      return false;
     },
-    create: ({ req: { user } }) => Boolean(user),
+    create: ({ req: { user } }) => Boolean(user?.role === 'super-admin' || user?.tenant),
     update: ({ req: { user } }) => {
       if (user?.role === 'super-admin') return true;
       if (user?.tenant) {

@@ -1,6 +1,6 @@
+// src/app/api/merchant/media/delete/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 export async function POST(request: Request) {
   try {
@@ -13,23 +13,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // 2. Determine Single or Bulk Deletion
-    const idsToDelete: string[] = mediaIds && Array.isArray(mediaIds) ? mediaIds : mediaId ? [mediaId] : [];
+    const tenant = auth.tenant;
+    const idsToDelete: string[] =
+      mediaIds && Array.isArray(mediaIds) ? mediaIds : mediaId ? [mediaId] : [];
 
     if (idsToDelete.length === 0) {
       return NextResponse.json(
@@ -38,11 +29,27 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Delete Docs matching IDs
     let deletedCount = 0;
     for (const id of idsToDelete) {
       try {
-        await payload.delete({
+        const mediaDoc = await auth.payload.findByID({
+          collection: 'media',
+          id,
+          overrideAccess: true,
+        });
+
+        if (!mediaDoc) continue;
+
+        // 🔒 IDOR প্রতিরোধ: কেবল এই টেন্যান্টের নিজস্ব ফাইলই ডিলিট করা যাবে
+        if (auth.user.role !== 'super-admin') {
+          const mediaTenantId =
+            typeof mediaDoc.tenant === 'object' ? mediaDoc.tenant?.id : mediaDoc.tenant;
+          if (String(mediaTenantId) !== String(tenant.id)) {
+            continue;
+          }
+        }
+
+        await auth.payload.delete({
           collection: 'media',
           id,
           overrideAccess: true,

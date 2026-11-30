@@ -160,12 +160,19 @@ function InnerMerchantAdminSuite({
 
   const safeStoreName = storeName && storeName.trim() ? storeName : 'Online Care Bazar';
 
-  const handleLogout = () => {
-    showToast('Logged out successfully.', 'success');
-    setTimeout(() => {
-      window.location.href = '/';
-    }, 1000);
-  };
+  const handleLogout = async () => {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (err) {
+    console.error('Logout error:', err);
+  }
+  showToast('সফলভাবে লগআউট হয়েছে।', 'success');
+  const isPathBased = window.location.pathname.startsWith(`/${domain}`);
+  window.location.href = isPathBased ? `/${domain}/login` : '/login';
+};
 
   // Dynamic Stats Calculations
   const totalSales = orders.reduce((sum, ord) => sum + (Number(ord.total) || Number(ord.amount) || Number(ord.total_price) || 0), 0);
@@ -537,7 +544,7 @@ function InnerMerchantAdminSuite({
           <div className="bg-amber-500 text-slate-950 font-black text-xs px-4 py-2 text-center flex items-center justify-center gap-2 shadow-md shrink-0">
             <span>⚠️ আপনি বর্তমানে সুপার এডমিন হিসেবে এই মার্চেন্ট স্টোরে ইম্পারসোনেটেড আছেন।</span>
             <a
-              href="/admin"
+              href="/ctrl-hq-99"
               className="underline text-slate-900 font-extrabold hover:text-black ml-2"
             >
               [সেশন বন্ধ করুন ও সুপার এডমিনে ফিরুন]

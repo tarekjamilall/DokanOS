@@ -4,20 +4,20 @@
 import { getPayload } from 'payload';
 import configPromise from '@/payload.config';
 import { headers } from 'next/headers';
-import { THEME_REGISTRY } from '@/data/templates/theme-registry';
+import { THEME_REGISTRY, SectionBlock } from '@/data/templates/theme-registry';
 
 interface CreateStoreInput {
   name: string;
   slug: string;
+  rootDomain?: string;
+  customDomain?: string;
   ownerName: string;
   ownerEmail: string;
   ownerPhone: string;
-  planId: string;
+  planId: 'starter' | 'business' | 'enterprise';
   selectedThemeId: string;
-  customDomain?: string;
+  customBlocks?: SectionBlock[];
 }
-
-// src/app/actions/store-provision.ts
 
 export async function provisionNewTenantStore(input: CreateStoreInput) {
   const payload = await getPayload({ config: configPromise });
@@ -28,41 +28,39 @@ export async function provisionNewTenantStore(input: CreateStoreInput) {
     throw new Error('অননুমোদিত অ্যাক্সেস: শুধুমাত্র সুপার অ্যাডমিন নতুন স্টোর তৈরি করতে পারেন।');
   }
 
-  const theme = THEME_REGISTRY[input.selectedThemeId] || THEME_REGISTRY['fashion-elite'];
+  const theme = THEME_REGISTRY[input.selectedThemeId] || THEME_REGISTRY['template-01'];
+  const homeBlocks = input.customBlocks?.length ? input.customBlocks : theme.pages.home;
+  const cleanEmail = input.ownerEmail.trim().toLowerCase();
+  const cleanPhone = input.ownerPhone?.trim() || '';
 
-  // ১. টেন্যান্ট ডাটাবেস রেকর্ড তৈরি (স্কিমার ফিল্ড নামের সাথে সিঙ্ক করা)
   const newTenant = await payload.create({
     collection: 'tenants',
     data: {
-      name: input.name,
+      name: input.name.trim(),
       slug: input.slug.toLowerCase().trim(),
-      // ⚠️ কাস্টম ডোমেইন খালি থাকলে null দিতে হবে (unique index এররের জন্য)
-      customDomain: input.customDomain?.trim() || null,
+      rootDomain: input.rootDomain?.trim().toLowerCase() || 'primewv.com',
+      customDomain: input.customDomain?.trim().toLowerCase() || null,
       status: 'active',
-      plan: input.planId || 'Pro',
-      
-      //  ফিক্স: কালেকশন স্কিমার সাথে ম্যাচ করা ফিল্ড নাম
-      merchantEmail: input.ownerEmail.trim().toLowerCase(),
-      contactPhone: input.ownerPhone?.trim() || '',
-      merchantName: input.ownerName || '',
-      
-      // থিম কনফিগারেশন JSON
+      planType: input.planId || 'business',
+      merchantEmail: cleanEmail,
+      contactPhone: cleanPhone,
+      helplinePhone: cleanPhone,
+      whatsappNumber: cleanPhone,
+      supportPhone: cleanPhone,
+      supportEmail: cleanEmail,
+      primaryColor: theme.styles.primaryColor,
       themeConfig: {
+        templateId: theme.id,
         activeThemeId: theme.id,
         styles: theme.styles,
-        pages: theme.pages,
+        pages: {
+          ...theme.pages,
+          home: homeBlocks,
+        },
       },
-      metrics: {
-        productCount: 0,
-        orderCount: 0,
-        revenueBDT: 0,
-        storageMB: 5,
-      },
-      customLimits: {
-        productLimit: input.planId === 'Ultra' ? 5000 : input.planId === 'Pro' ? 1000 : 300,
-        storageLimitMB: 2048,
-      },
+      homeBlocks,
     } as any,
+    overrideAccess: true,
   });
 
   return {

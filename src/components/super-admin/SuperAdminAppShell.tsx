@@ -15,8 +15,6 @@ import {
   Search,
   Download
 } from 'lucide-react';
-import { StoreTenant } from './types/super-admin';
-import { StorageEngine } from './data/storage-engine';
 
 // সার্ভার অ্যাকশন ইমপোর্ট (রিয়েল ডাটাবেস আপডেট)
 import { 
@@ -53,7 +51,7 @@ interface SuperAdminAppShellProps {
 
 export default function SuperAdminAppShell({ initialTenants = [], currentUser }: SuperAdminAppShellProps) {
   const [activeTab, setActiveTab] = useState<MainTabType>('overview');
-  const [stores, setStores] = useState<any[]>([]);
+  const [stores, setStores] = useState<any[]>(initialTenants || []);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -62,39 +60,51 @@ export default function SuperAdminAppShell({ initialTenants = [], currentUser }:
   const [simulatorStore, setSimulatorStore] = useState<any | null>(null);
 
   useEffect(() => {
-    // সার্ভার থেকে ডাটাবেসের লাইভ ডেটা আসলে তা ব্যবহার করবে, অন্যথায় লোকাল ইঞ্জিন লোড হবে
-    if (initialTenants && initialTenants.length > 0) {
-      setStores(initialTenants);
-    } else {
-      setStores(StorageEngine.getStores());
-    }
+    setStores(initialTenants || []);
     setIsLoaded(true);
   }, [initialTenants]);
 
-  // প্রোডাক্ট কোটা বৃদ্ধি হ্যান্ডলার (ডেটাবেস + লোকাল স্টেট)
+  // প্রোডাক্ট কোটা বৃদ্ধি হ্যান্ডলার (সরাসরি ডাটাবেস + লোকাল স্টেট)
   const handleUpdateLimit = async (storeId: string, newLimit: number) => {
     try {
-      await updateTenantProductLimitAction(storeId, newLimit);
+      const res = await updateTenantProductLimitAction(storeId, newLimit);
+      if (res?.success) {
+        setStores((prev) =>
+          prev.map((s) =>
+            s.id === storeId
+              ? {
+                  ...s,
+                  productLimit: newLimit,
+                  customLimits: { ...(s.customLimits || {}), productLimit: newLimit },
+                }
+              : s
+          )
+        );
+      }
     } catch (e) {
-      console.warn('Database offline or fallback to local storage:', e);
+      console.error('Failed to update product limit:', e);
+      alert('লিমিট আপডেট করতে সমস্যা হয়েছে।');
     }
-    const updated = StorageEngine.updateLimit(storeId, newLimit);
-    setStores(updated);
     setLimitModalStore(null);
   };
 
-  // স্ট্যাটাস টগল হ্যান্ডলার (Active <-> Suspended) (ডেটাবেস + লোকাল স্টেট)
+  // স্ট্যাটাস টগল হ্যান্ডলার (Active <-> Suspended)
   const handleToggleStatus = async (storeId: string) => {
     const targetStore = stores.find((s) => s.id === storeId);
-    if (targetStore) {
-      try {
-        await toggleTenantStatusAction(storeId, targetStore.status);
-      } catch (e) {
-        console.warn('Database offline or fallback to local storage:', e);
+    if (!targetStore) return;
+
+    const nextStatus = targetStore.status === 'active' ? 'suspended' : 'active';
+    try {
+      const res = await toggleTenantStatusAction(storeId, targetStore.status);
+      if (res?.success) {
+        setStores((prev) =>
+          prev.map((s) => (s.id === storeId ? { ...s, status: nextStatus } : s))
+        );
       }
+    } catch (e) {
+      console.error('Failed to toggle store status:', e);
+      alert('স্ট্যাটাস পরিবর্তন করতে সমস্যা হয়েছে।');
     }
-    const updated = StorageEngine.toggleStatus(storeId);
-    setStores(updated);
   };
 
   // সম্পূর্ণ স্টোর ডাটা ১-ক্লিকে CSV এক্সপোর্ট
@@ -272,7 +282,7 @@ export default function SuperAdminAppShell({ initialTenants = [], currentUser }:
           )}
 
           {activeTab === 'themes' && (
-            <ThemesBuilderTab />
+            <ThemesBuilderTab stores={stores} />
           )}
 
           {activeTab === 'billing' && (

@@ -1,6 +1,6 @@
+// src/app/api/merchant/pages/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 // 🔍 1. GET: টেন্যান্টের তৈরি সব পেজের তালিকা লোড (Internal Page Picker-এর জন্য)
 export async function GET(request: Request) {
@@ -12,30 +12,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // Find Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // Fetch Tenant Pages
-    const pageQuery = await payload.find({
+    const pageQuery = await auth.payload.find({
       collection: 'pages',
-      where: { tenant: { equals: tenant.id } },
+      where: { tenant: { equals: auth.tenant.id } },
       limit: 100,
       overrideAccess: true,
     });
 
-    // Default System Pages list
     const systemPages = [
       { id: 'sys-home', title: 'হোমপেজ (Home)', slug: '/' },
       { id: 'sys-shop', title: 'সব প্রোডাক্ট ক্যাটালগ (Shop)', slug: '/#products' },
@@ -52,7 +40,6 @@ export async function GET(request: Request) {
       slug: p.slug.startsWith('/') ? p.slug : `/${p.slug}`,
     }));
 
-    // Merge system & custom pages uniquely
     const allPages = [...systemPages, ...customPages];
 
     return NextResponse.json({

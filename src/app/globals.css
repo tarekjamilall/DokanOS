@@ -1,12 +1,115 @@
+/* =========================================================
+   DokanOS Multi-Theme Storefront Tokens (T01 - T05)
+   ========================================================= */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-html,
-body {
-  padding: 0;
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Oxygen,
-    Ubuntu, Cantarell, Fira Sans, Droid Sans, Helvetica Neue, sans-serif;
+:root,
+[data-theme="template-01"] {
+  --brand: #4f46e5;
+  --brand-dark: #1e1b4b;
+  --brand-accent: #9333ea;
+  --brand-soft: #eef2ff;
+  --brand-border: #c7d2fe;
+  --btn-grad: linear-gradient(135deg, #2563eb 0%, #6d28d9 55%, #9333ea 100%);
+  --btn-shadow: rgba(109, 40, 217, 0.26);
+  --glass-dark-bg: linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(30, 27, 75, 0.94) 100%);
+  --aura-bg:
+    radial-gradient(at 12% 8%, rgba(238, 174, 202, 0.42) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(148, 187, 233, 0.48) 0px, transparent 50%),
+    radial-gradient(at 50% 48%, rgba(199, 210, 254, 0.30) 0px, transparent 55%),
+    radial-gradient(at 85% 85%, rgba(251, 207, 232, 0.35) 0px, transparent 50%);
 }
- 
+
+[data-theme="template-02"] {
+  --brand: #be123c;
+  --brand-dark: #4c0519;
+  --brand-accent: #d97706;
+  --brand-soft: #fff1f2;
+  --brand-border: #fecdd3;
+  --btn-grad: linear-gradient(135deg, #be123c 0%, #e11d48 52%, #d97706 100%);
+  --btn-shadow: rgba(225, 29, 72, 0.28);
+  --glass-dark-bg: linear-gradient(135deg, #4c0519 0%, #881337 55%, #9f1239 100%);
+  --aura-bg:
+    radial-gradient(at 10% 8%, rgba(254, 205, 211, 0.52) 0px, transparent 48%),
+    radial-gradient(at 90% 10%, rgba(253, 230, 138, 0.52) 0px, transparent 50%),
+    radial-gradient(at 50% 48%, rgba(255, 241, 242, 0.45) 0px, transparent 55%),
+    radial-gradient(at 85% 88%, rgba(254, 243, 199, 0.45) 0px, transparent 50%);
+}
+
+[data-theme="template-03"] {
+  --brand: #86198f;
+  --brand-dark: #4a044e;
+  --brand-accent: #db2777;
+  --brand-soft: #fdf4ff;
+  --brand-border: #f5d0fe;
+  --btn-grad: linear-gradient(135deg, #86198f 0%, #be185d 55%, #db2777 100%);
+  --btn-shadow: rgba(190, 24, 93, 0.26);
+  --glass-dark-bg: linear-gradient(135deg, #4a044e 0%, #701a75 55%, #831843 100%);
+  --aura-bg:
+    radial-gradient(at 12% 8%, rgba(245, 208, 254, 0.48) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(251, 207, 232, 0.48) 0px, transparent 50%),
+    radial-gradient(at 50% 50%, rgba(253, 244, 255, 0.42) 0px, transparent 55%),
+    radial-gradient(at 85% 88%, rgba(254, 205, 211, 0.38) 0px, transparent 50%);
+}
+
+[data-theme="template-04"] {
+  --brand: #9a6b26;
+  --brand-dark: #23120b;
+  --brand-accent: #c59b48;
+  --brand-soft: #fbf7f0;
+  --brand-border: #e6d5b8;
+  --btn-grad: linear-gradient(135deg, #8c6223 0%, #b8893b 52%, #cfa656 100%);
+  --btn-shadow: rgba(154, 107, 38, 0.28);
+  --glass-dark-bg: linear-gradient(135deg, #1c0e08 0%, #2d1810 55%, #3d2216 100%);
+  --aura-bg:
+    radial-gradient(at 15% 5%, rgba(235, 217, 185, 0.45) 0px, transparent 50%),
+    radial-gradient(at 85% 10%, rgba(245, 232, 208, 0.50) 0px, transparent 50%),
+    linear-gradient(180deg, #faf6ef 0%, #f7f1e6 100%);
+}
+
+[data-theme="template-05"] {
+  --brand: #4c1d95;
+  --brand-dark: #281046;
+  --brand-accent: #7c3aed;
+  --brand-soft: #f4f0fa;
+  --brand-border: #ddd6fe;
+  --btn-grad: linear-gradient(135deg, #3b1764 0%, #582493 60%, #6d28d9 100%);
+  --btn-shadow: rgba(59, 23, 100, 0.36);
+  --glass-dark-bg: linear-gradient(135deg, #210d3a 0%, #3b1764 55%, #582493 100%);
+  --aura-bg:
+    radial-gradient(at 15% 8%, rgba(233, 213, 255, 0.45) 0px, transparent 50%),
+    radial-gradient(at 85% 12%, rgba(221, 214, 254, 0.45) 0px, transparent 50%),
+    linear-gradient(180deg, #f8f6fc 0%, #f4f0fa 100%);
+}
+
+.text-brand {
+  color: var(--brand) !important;
+}
+.text-brand-dark {
+  color: var(--brand-dark) !important;
+}
+.bg-brand-soft {
+  background-color: var(--brand-soft) !important;
+}
+.border-brand {
+  border-color: var(--brand-border) !important;
+}
+.aura-canvas {
+  background-color: #f8fafc;
+  background-image: var(--aura-bg);
+}
+.glass-dark {
+  background: var(--glass-dark-bg);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.btn-grad-buy {
+  background: var(--btn-grad);
+  box-shadow: 0 4px 14px var(--btn-shadow);
+  transition: all 0.2s ease;
+}
+.btn-grad-buy:hover {
+  opacity: 0.94;
+  transform: translateY(-1px);
+}

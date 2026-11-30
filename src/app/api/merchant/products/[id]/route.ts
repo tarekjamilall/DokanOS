@@ -1,7 +1,7 @@
 // src/app/api/merchant/products/[id]/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
+import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
 
 // ✏️ 1. PATCH: কুইক এডিট (টাইটেল, দাম, স্টক আপডেট)
 export async function PATCH(
@@ -9,11 +9,40 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await verifyMerchantAccess(request.headers);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
     const { id } = await params;
+    const existingProduct = await auth.payload.findByID({
+      collection: 'products',
+      id,
+      depth: 1,
+      overrideAccess: true,
+    });
+
+    if (!existingProduct) {
+      return NextResponse.json({ error: 'প্রোডাক্টটি পাওয়া যায়নি।' }, { status: 404 });
+    }
+
+    const productTenantId =
+      typeof existingProduct.tenant === 'object'
+        ? existingProduct.tenant?.id
+        : existingProduct.tenant;
+
+    if (
+      auth.user.role !== 'super-admin' &&
+      String(productTenantId) !== String(auth.tenant?.id)
+    ) {
+      return NextResponse.json(
+        { error: 'অন্য স্টোরের প্রোডাক্ট পরিবর্তন করার অনুমতি নেই।' },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const { name, title, price, regularPrice, salePrice, sku, stockQuantity, stockStatus } = body;
-
-    const payload = await getPayload({ config: configPromise });
 
     const updateData: any = {};
     if (name || title) updateData.title = name || title;
@@ -26,16 +55,25 @@ export async function PATCH(
       updateData.inventory = {
         manageStock: true,
         stockQuantity: Number(stockQuantity) || 0,
-        stockStatus: stockStatus === 'instock' || stockStatus === 'in_stock' ? 'in_stock' : 'out_of_stock',
+        stockStatus:
+          stockStatus === 'instock' || stockStatus === 'in_stock' ? 'in_stock' : 'out_of_stock',
       };
     }
 
-    const updatedProduct = await payload.update({
+    const updatedProduct = await auth.payload.update({
       collection: 'products',
       id,
       data: updateData,
       overrideAccess: true,
     });
+
+    const tenantSlug =
+      typeof existingProduct.tenant === 'object'
+        ? existingProduct.tenant?.slug
+        : auth.tenant?.slug;
+    if (tenantSlug) {
+      await revalidateTenantStorefront(tenantSlug);
+    }
 
     return NextResponse.json({
       success: true,
@@ -54,14 +92,51 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
-    const payload = await getPayload({ config: configPromise });
+    const auth = await verifyMerchantAccess(request.headers);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
 
-    await payload.delete({
+    const { id } = await params;
+    const existingProduct = await auth.payload.findByID({
+      collection: 'products',
+      id,
+      depth: 1,
+      overrideAccess: true,
+    });
+
+    if (!existingProduct) {
+      return NextResponse.json({ error: 'প্রোডাক্টটি পাওয়া যায়নি।' }, { status: 404 });
+    }
+
+    const productTenantId =
+      typeof existingProduct.tenant === 'object'
+        ? existingProduct.tenant?.id
+        : existingProduct.tenant;
+
+    if (
+      auth.user.role !== 'super-admin' &&
+      String(productTenantId) !== String(auth.tenant?.id)
+    ) {
+      return NextResponse.json(
+        { error: 'অন্য স্টোরের প্রোডাক্ট ডিলিট করার অনুমতি নেই।' },
+        { status: 403 }
+      );
+    }
+
+    await auth.payload.delete({
       collection: 'products',
       id,
       overrideAccess: true,
     });
+
+    const tenantSlug =
+      typeof existingProduct.tenant === 'object'
+        ? existingProduct.tenant?.slug
+        : auth.tenant?.slug;
+    if (tenantSlug) {
+      await revalidateTenantStorefront(tenantSlug);
+    }
 
     return NextResponse.json({
       success: true,

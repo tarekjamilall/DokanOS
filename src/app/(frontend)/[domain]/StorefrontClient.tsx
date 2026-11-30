@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import Navbar from '@/components/storefront/navigation/Navbar';
 import Footer from '@/components/storefront/navigation/Footer';
 import BlockRenderer from '@/components/storefront/BlockRenderer';
@@ -22,27 +22,35 @@ export default function StorefrontClient({
   categories = [],
   activeCategory = 'all',
 }: Props) {
-  const primaryColor = tenant?.primaryColor || '#8A1538';
-  const [blocks, setBlocks] = useState<any[]>(tenant?.homeBlocks || []);
+  const themeConfig = (tenant?.themeConfig as Record<string, any>) || {};
+  const activeTemplateId =
+    themeConfig?.templateId || tenant?.activeTemplate || 'template-01';
+  const primaryColor =
+    themeConfig?.styles?.primaryColor || tenant?.primaryColor || '#4f46e5';
+  const accentColor =
+    themeConfig?.styles?.accentColor || '#9333ea';
 
-  // Fetch Saved Dynamic Page Blocks for Tenant
-  useEffect(() => {
-    const fetchBlocks = async () => {
-      try {
-        const res = await fetch(`/api/merchant/page-blocks?domain=${domain}`);
-        const data = await res.json();
-        if (res.ok && data.success && data.blocks) {
-          setBlocks(data.blocks);
-        }
-      } catch (err) {
-        console.error('Failed to load page blocks:', err);
-      }
-    };
-    if (domain) fetchBlocks();
-  }, [domain]);
+  // বিল্ডার (themeConfig.pages.home) অথবা পুরনো (homeBlocks) থেকে ব্লক পড়া
+  const rawBlocks: any[] =
+    themeConfig?.pages?.home || tenant?.homeBlocks || [];
+
+  // উভয় ফরম্যাট (status: 'active' এবং enabled: true) সাপোর্ট করা
+  const blocks = rawBlocks.map((b) => ({
+    ...b,
+    enabled: b.enabled !== undefined ? b.enabled : b.status === 'active',
+  }));
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-800 font-sans flex flex-col justify-between">
+    <div
+      data-theme={activeTemplateId}
+      style={
+        {
+          '--brand': primaryColor,
+          '--brand-accent': accentColor,
+        } as React.CSSProperties
+      }
+      className="min-h-screen aura-canvas text-stone-800 font-sans flex flex-col justify-between"
+    >
       <div>
         {/* 🧭 Dynamic Header / Navbar Component */}
         <Navbar
@@ -61,7 +69,7 @@ export default function StorefrontClient({
           headerLinks={
             tenant?.headerLinks || [
               { label: 'হোম', url: '/' },
-              { label: 'সব প্রোডাক্ট', url: '/#products' },
+              { label: 'সব প্রোডাক্ট', url: '/shop' },
               { label: 'আমাদের কথা', url: '/about-us' },
               { label: 'যোগাযোগ', url: '/contact-us' },
             ]

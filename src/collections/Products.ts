@@ -11,17 +11,36 @@ export const Products: CollectionConfig = {
   },
   access: {
     read: () => true, // পাবলিক ক্যাটালগ রিড
+    create: ({ req: { user } }) => Boolean(user?.role === 'super-admin' || user?.tenant),
+    update: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
+    delete: ({ req: { user } }) => {
+      if (user?.role === 'super-admin') return true;
+      if (user?.tenant) {
+        const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
+        return { tenant: { equals: tenantId } };
+      }
+      return false;
+    },
   },
   hooks: {
-    // ⚡ Step 22: নতুন প্রোডাক্ট তৈরির সময় সাবস্ক্রিপশন লিমিট চেক
+    // 🔒 টেন্যান্ট-অ্যাডমিন যেন অন্যের tenant ID পাঠাতে না পারে + সাবস্ক্রিপশন লিমিট চেক
     beforeChange: [
       async ({ data, operation, req }) => {
-        // শুধুমাত্র নতুন প্রোডাক্ট তৈরির সময় লিমিট চেক হবে (এডিটের সময় নয়)
+        if (req.user && req.user.role === 'tenant-admin' && req.user.tenant) {
+          data.tenant = typeof req.user.tenant === 'object' ? req.user.tenant.id : req.user.tenant;
+        }
+
         if (operation === 'create' && data?.tenant) {
           const tenantId = typeof data.tenant === 'object' ? data.tenant.id : data.tenant;
           const userRole = req.user?.role;
 
-          // Super Admin কে লিমিট চেকিং থেকে ছাড় দেওয়া
           if (userRole !== 'super-admin' && tenantId) {
             const limitCheck = await checkTenantProductLimit(req.payload, tenantId);
             if (!limitCheck.allowed) {
@@ -32,12 +51,20 @@ export const Products: CollectionConfig = {
         return data;
       },
     ],
-    // ⚡ Step 11: প্রোডাক্ট পরিবর্তন হলে কাস্টমার স্টোরফ্রন্ট ক্যাশ রিভ্যালিডেশন
+    // ⚡ প্রোডাক্ট পরিবর্তন হলে কাস্টমার স্টোরফ্রন্ট ক্যাশ রিভ্যালিডেশন
     afterChange: [
-      async ({ doc }) => {
+      async ({ doc, req }) => {
         if (doc?.tenant) {
           try {
-            const tenantSlug = typeof doc.tenant === 'object' ? doc.tenant.slug : null;
+            let tenantSlug = typeof doc.tenant === 'object' ? doc.tenant.slug : null;
+            if (!tenantSlug) {
+              const tenantDoc = await req.payload.findByID({
+                collection: 'tenants',
+                id: String(doc.tenant),
+                overrideAccess: true,
+              });
+              tenantSlug = tenantDoc?.slug || null;
+            }
             if (tenantSlug) {
               await revalidateTenantStorefront(tenantSlug);
             }

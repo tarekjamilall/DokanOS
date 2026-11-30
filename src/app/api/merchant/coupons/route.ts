@@ -1,6 +1,6 @@
+// src/app/api/merchant/coupons/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 // 🔍 1. GET: টেন্যান্টের কুপন তালিকা লোড
 export async function GET(request: Request) {
@@ -12,23 +12,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    const couponsDoc = await payload.find({
+    const couponsDoc = await auth.payload.find({
       collection: 'coupons',
-      where: { tenant: { equals: tenant.id } },
+      where: { tenant: { equals: auth.tenant.id } },
       limit: 100,
       overrideAccess: true,
     });
@@ -43,7 +34,7 @@ export async function GET(request: Request) {
   }
 }
 
-// ➕ 2. POST: নতুন কুপন সেভ করা (Step 116 & 119)
+// ➕ 2. POST: নতুন কুপন সেভ করা
 export async function POST(request: Request) {
   try {
     const {
@@ -62,24 +53,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // Find Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-    const upperCode = code.toUpperCase().trim();
+    const tenant = auth.tenant;
+    const upperCode = String(code).toUpperCase().trim();
 
     // Check duplicate code
-    const existingCoupon = await payload.find({
+    const existingCoupon = await auth.payload.find({
       collection: 'coupons',
       where: {
         and: [
@@ -97,8 +80,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Create Coupon Document in Payload MongoDB
-    const newCoupon = await payload.create({
+    const newCoupon = await auth.payload.create({
       collection: 'coupons',
       data: {
         code: upperCode,
@@ -125,19 +107,44 @@ export async function POST(request: Request) {
   }
 }
 
-// 🗑️ 3. DELETE: কুপন ডিলিট করা
+// 🗑️ 3. DELETE: কুপন ডিলিট করা (মালিকানা যাচাইসহ)
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
+    const domain = searchParams.get('domain');
 
     if (!id) {
       return NextResponse.json({ error: 'কুপন আইডি আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
 
-    await payload.delete({
+    const existing = await auth.payload.findByID({
+      collection: 'coupons',
+      id,
+      overrideAccess: true,
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'কুপন খুঁজে পাওয়া যায়নি।' }, { status: 404 });
+    }
+
+    if (auth.user.role !== 'super-admin') {
+      const couponTenantId =
+        typeof existing.tenant === 'object' ? existing.tenant?.id : existing.tenant;
+      if (!auth.tenant || String(couponTenantId) !== String(auth.tenant.id)) {
+        return NextResponse.json(
+          { error: 'আপনি অন্য স্টোরের কুপন ডিলিট করতে পারবেন না।' },
+          { status: 403 }
+        );
+      }
+    }
+
+    await auth.payload.delete({
       collection: 'coupons',
       id,
       overrideAccess: true,

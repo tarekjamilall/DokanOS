@@ -4,6 +4,7 @@
 import React from 'react';
 import { StoreTenant } from '../types/super-admin';
 import { X, ExternalLink, Globe } from 'lucide-react';
+import { getStoreDisplayDomain, getStoreUrl } from '@/lib/tenant/domains';
 
 interface Props {
   store: StoreTenant;
@@ -11,7 +12,8 @@ interface Props {
 }
 
 export default function StoreSimulatorModal({ store, onClose }: Props) {
-  const storeUrl = `https://${store.slug}.dokanos.com`;
+  const displayDomain = getStoreDisplayDomain(store);
+  const storeUrl = getStoreUrl(store);
 
   return (
     <div className="fixed inset-0 z-50 bg-[#282433]/80 backdrop-blur-xs flex items-center justify-center p-6">

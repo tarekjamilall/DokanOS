@@ -1,6 +1,6 @@
+// src/app/api/merchant/analytics/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
 export async function GET(request: Request) {
   try {
@@ -12,23 +12,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'ডোমেইন প্যারামিটার আবশ্যক।' }, { status: 400 });
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
+    const tenant = auth.tenant;
 
-    // 2. Fetch Orders for Tenant
-    const ordersQuery = await payload.find({
+    const ordersQuery = await auth.payload.find({
       collection: 'orders',
       where: { tenant: { equals: tenant.id } },
       limit: 500,
@@ -37,9 +28,8 @@ export async function GET(request: Request) {
 
     const orders = ordersQuery.docs || [];
 
-    // 3. Date Range Filtering
     const now = new Date();
-    let startDate = new Date();
+    const startDate = new Date();
     if (range === 'today') {
       startDate.setHours(0, 0, 0, 0);
     } else if (range === '7d') {
@@ -47,7 +37,6 @@ export async function GET(request: Request) {
     } else if (range === 'year') {
       startDate.setFullYear(now.getFullYear() - 1);
     } else {
-      // Default 30d
       startDate.setDate(now.getDate() - 30);
     }
 
@@ -56,7 +45,6 @@ export async function GET(request: Request) {
       return createdAt >= startDate;
     });
 
-    // 4. Key Metrics Calculations
     let totalGMV = 0;
     let completedOrders = 0;
     let cancelledOrders = 0;
@@ -81,10 +69,10 @@ export async function GET(request: Request) {
     const productSalesMap: Record<string, { name: string; qty: number; revenue: number }> = {};
 
     filteredOrders.forEach((ord: any) => {
-      const amount = Number(ord.total || ord.amount || ord.grandTotal || 0);
+      const amount = Number(ord.grandTotal || ord.total || ord.amount || 0);
       totalGMV += amount;
 
-      const status = ord.status || 'pending';
+      const status = ord.orderStatus || ord.status || 'pending';
       if (statusCounts[status] !== undefined) {
         statusCounts[status] += 1;
       }
@@ -92,20 +80,20 @@ export async function GET(request: Request) {
       if (status === 'completed') completedOrders += 1;
       if (status === 'cancelled') cancelledOrders += 1;
 
-      // Payment Breakdown
-      const pm = (ord.paymentMethod || 'COD') as keyof typeof paymentBreakdown;
-      if (paymentBreakdown[pm] !== undefined) {
-        paymentBreakdown[pm] += amount;
-      } else {
-        paymentBreakdown.COD += amount;
-      }
+      const pmRaw = String(ord.paymentMethod || 'cod').toLowerCase();
+      if (pmRaw === 'bkash') paymentBreakdown.bKash += amount;
+      else if (pmRaw === 'nagad') paymentBreakdown.Nagad += amount;
+      else if (pmRaw === 'card') paymentBreakdown.Card += amount;
+      else paymentBreakdown.COD += amount;
 
-      // Items Best Seller Aggregation
       if (Array.isArray(ord.items)) {
         ord.items.forEach((item: any) => {
-          const pName = item.name || 'Unknown Product';
+          const pName =
+            (typeof item.product === 'object' ? item.product?.title : null) ||
+            item.name ||
+            'Unknown Product';
           const pQty = Number(item.quantity || 1);
-          const pPrice = Number(item.price || 0);
+          const pPrice = Number(item.unitPrice || item.price || 0);
 
           if (!productSalesMap[pName]) {
             productSalesMap[pName] = { name: pName, qty: 0, revenue: 0 };
@@ -121,7 +109,6 @@ export async function GET(request: Request) {
     const deliverySuccessRate =
       totalOrdersCount > 0 ? Math.round((completedOrders / totalOrdersCount) * 100) : 0;
 
-    // Top 5 Products
     const topProducts = Object.values(productSalesMap)
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);

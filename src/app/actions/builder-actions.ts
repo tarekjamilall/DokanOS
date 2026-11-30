@@ -6,15 +6,16 @@ import configPromise from '@/payload.config';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { SectionBlock } from '@/data/templates/theme-registry';
+import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
 
-// ১. নির্দিষ্ট টেন্যান্টের থিম ও পেজ ডাটা ফেচ করা
+// ১. নির্দিষ্ট টেন্যান্টের থিম ও পেজ ডাটা ফেচ করা (শুধুমাত্র সুপার অ্যাডমিন)
 export async function getTenantThemeConfig(tenantId: string) {
   const payload = await getPayload({ config: configPromise });
   const headersList = await headers();
   const { user } = await payload.auth({ headers: headersList });
 
-  if (!user) {
-    throw new Error('অননুমোদিত অ্যাক্সেস: লগইন আবশ্যক।');
+  if (!user || user.role !== 'super-admin') {
+    throw new Error('অননুমোদিত অ্যাক্সেস: শুধুমাত্র সুপার অ্যাডমিন এটি দেখতে পারবেন।');
   }
 
   try {
@@ -41,15 +42,23 @@ export async function getTenantThemeConfig(tenantId: string) {
   }
 }
 
-// ২. এডিটর থেকে পরিবর্তিত ব্লকসমূহ পারসিস্ট ও সেভ করা
+// ২. এডিটর থেকে পরিবর্তিত ব্লক, থিম আইডি ও কালার একসাথে সেভ ও পাবলিশ করা
 export async function saveTenantThemeBlocks({
   tenantId,
   pageKey = 'home',
   blocks,
+  templateId,
+  styles,
 }: {
   tenantId: string;
   pageKey?: string;
   blocks: SectionBlock[];
+  templateId?: string;
+  styles?: {
+    primaryColor?: string;
+    accentColor?: string;
+    backgroundColor?: string;
+  };
 }) {
   const payload = await getPayload({ config: configPromise });
   const headersList = await headers();
@@ -65,29 +74,37 @@ export async function saveTenantThemeBlocks({
       id: tenantId,
     });
 
-    const currentThemeConfig = (tenant.themeConfig as any) || {};
+    const currentThemeConfig = (tenant.themeConfig as Record<string, any>) || {};
     const updatedPages = {
       ...(currentThemeConfig.pages || {}),
       [pageKey]: blocks,
+    };
+
+    const updatedThemeConfig = {
+      ...currentThemeConfig,
+      ...(templateId ? { templateId } : {}),
+      ...(styles ? { styles: { ...(currentThemeConfig.styles || {}), ...styles } } : {}),
+      pages: updatedPages,
     };
 
     await payload.update({
       collection: 'tenants',
       id: tenantId,
       data: {
-        themeConfig: {
-          ...currentThemeConfig,
-          pages: updatedPages,
-        },
+        themeConfig: updatedThemeConfig,
+        ...(styles?.primaryColor ? { primaryColor: styles.primaryColor } : {}),
       } as any,
     });
 
-    // ক্যাশ ক্লিয়ার করা যাতে ফ্রন্টএন্ড স্টোরে লাইভ রিফ্লেক্ট করে
+    // বিল্ডার এবং পাবলিক স্টোরফ্রন্ট—উভয় ক্যাশ সাথে সাথে রিফ্রেশ করা
     revalidatePath(`/ctrl-hq-99/builder/${tenantId}`);
+    if (tenant.slug) {
+      await revalidateTenantStorefront(tenant.slug);
+    }
 
     return {
       success: true,
-      message: 'থিম ব্লক সফলভাবে ডাটাবেসে সেভ ও পাবলিশ করা হয়েছে!',
+      message: 'থিম ও কনটেন্ট সফলভাবে ডাটাবেসে সেভ ও লাইভ পাবলিশ করা হয়েছে!',
     };
   } catch (err: any) {
     return {

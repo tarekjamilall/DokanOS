@@ -1,13 +1,22 @@
+// src/app/api/merchant/media/route.ts
 import { NextResponse } from 'next/server';
-import { getPayload } from 'payload';
-import configPromise from '@/payload.config';
+import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
+
+const ALLOWED_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+];
+const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 // 🔍 1. GET: ফেচ মিডিয়া ও ভিডিও
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const domain = searchParams.get('domain');
-    const mediaType = searchParams.get('type'); // 'image' or 'video'
+    const mediaType = searchParams.get('type');
     const searchQuery = searchParams.get('query') || '';
 
     if (!domain) {
@@ -17,22 +26,12 @@ export async function GET(request: Request) {
       );
     }
 
-    const payload = await getPayload({ config: configPromise });
-
-    // 1. Fetch Tenant
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const tenant = tenantQuery.docs[0];
-
-    // 2. Build Query Conditions
+    const tenant = auth.tenant;
     const whereConditions: any[] = [{ tenant: { equals: tenant.id } }];
 
     if (mediaType && (mediaType === 'image' || mediaType === 'video')) {
@@ -45,8 +44,7 @@ export async function GET(request: Request) {
       });
     }
 
-    // 3. Query Media Collection
-    const mediaDocs = await payload.find({
+    const mediaDocs = await auth.payload.find({
       collection: 'media',
       where: {
         and: whereConditions,
@@ -74,9 +72,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const contentType = request.headers.get('content-type') || '';
-    const payload = await getPayload({ config: configPromise });
 
-    // A. 📁 MULTIPART FORM DATA: আসল ফাইল আপলোড (Device storage)
+    // A. 📁 MULTIPART FORM DATA: আসল ফাইল আপলোড
     if (contentType.includes('multipart/form-data')) {
       const formData = await request.formData();
       const file = formData.get('file') as File | null;
@@ -91,22 +88,31 @@ export async function POST(request: Request) {
         );
       }
 
-      // 1. Fetch Tenant & Dynamic Storage Limit
-      const tenantQuery = await payload.find({
-        collection: 'tenants',
-        where: { slug: { equals: domain } },
-        overrideAccess: true,
-      });
-
-      if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-        return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+      const auth = await verifyMerchantAccess(request.headers, domain);
+      if (!auth.authorized) {
+        return NextResponse.json({ error: auth.error }, { status: auth.status });
       }
 
-      const tenant = tenantQuery.docs[0];
+      // 🔒 ফাইল টাইপ ও সাইজ যাচাই (SVG XSS প্রতিরোধ)
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        return NextResponse.json(
+          { error: 'শুধুমাত্র JPG, PNG, WebP, GIF অথবা AVIF ছবি আপলোড করা যাবে।' },
+          { status: 400 }
+        );
+      }
+
+      if (file.size > MAX_SINGLE_FILE_BYTES) {
+        return NextResponse.json(
+          { error: 'একটি ছবির সর্বোচ্চ সাইজ ৫ মেগাবাইট (5 MB) হতে পারবে।' },
+          { status: 400 }
+        );
+      }
+
+      const tenant = auth.tenant;
       const maxStorageMB = tenant.subscriptionPlan?.storageLimitMB ?? 500;
 
-      // 2. Dynamic Storage Limit Pre-check
-      const existingMedia = await payload.find({
+      // Dynamic Storage Limit Pre-check
+      const existingMedia = await auth.payload.find({
         collection: 'media',
         where: {
           and: [
@@ -122,8 +128,7 @@ export async function POST(request: Request) {
         (sum: number, doc: any) => sum + (Number(doc.fileSize) || 0),
         0
       );
-      const fileSizeBytes = file.size;
-      const projectedMB = (currentBytes + fileSizeBytes) / (1024 * 1024);
+      const projectedMB = (currentBytes + file.size) / (1024 * 1024);
 
       if (projectedMB > maxStorageMB) {
         return NextResponse.json(
@@ -134,16 +139,15 @@ export async function POST(request: Request) {
         );
       }
 
-      // 3. Buffer Conversion for Payload Upload
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
 
-      const newMedia = await payload.create({
+      const newMedia = await auth.payload.create({
         collection: 'media',
         file: {
           data: buffer,
           name: file.name,
-          mimetype: file.type || 'image/jpeg',
+          mimetype: file.type,
           size: file.size,
         },
         data: {
@@ -151,7 +155,7 @@ export async function POST(request: Request) {
           caption: caption || '',
           mediaType: 'image',
           fileSize: file.size,
-          mimeType: file.type || 'image/jpeg',
+          mimeType: file.type,
           tenant: tenant.id,
         },
         overrideAccess: true,
@@ -175,25 +179,26 @@ export async function POST(request: Request) {
       );
     }
 
-    const tenantQuery = await payload.find({
-      collection: 'tenants',
-      where: { slug: { equals: domain } },
-      overrideAccess: true,
-    });
-
-    if (!tenantQuery.docs || tenantQuery.docs.length === 0) {
-      return NextResponse.json({ error: 'Tenant store not found' }, { status: 404 });
+    if (!/^https?:\/\//i.test(String(videoUrl).trim())) {
+      return NextResponse.json(
+        { error: 'সঠিক http:// বা https:// ভিডিও URL দিন।' },
+        { status: 400 }
+      );
     }
 
-    const tenant = tenantQuery.docs[0];
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
 
-    // ⚡ Payload Upload Collection Bypass for Video Embeds
+    const tenant = auth.tenant;
+
     const dummyVideoBuffer = Buffer.from(
       'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
       'base64'
     );
 
-    const newMedia = await payload.create({
+    const newMedia = await auth.payload.create({
       collection: 'media',
       file: {
         data: dummyVideoBuffer,
@@ -205,9 +210,9 @@ export async function POST(request: Request) {
         alt,
         caption: caption || '',
         mediaType: 'video',
-        videoUrl,
+        videoUrl: String(videoUrl).trim(),
         videoPlatform: videoPlatform || (videoUrl.includes('vimeo') ? 'vimeo' : 'youtube'),
-        fileSize: 0, // 0 MB storage count for video links
+        fileSize: 0,
         tenant: tenant.id,
       },
       overrideAccess: true,

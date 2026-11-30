@@ -1,5 +1,6 @@
 // src/collections/Pages.ts
 import type { CollectionConfig } from 'payload';
+import { revalidateTenantStorefront } from '../lib/cache/revalidate';
 
 const slugify = (text: string) =>
   text
@@ -9,6 +10,28 @@ const slugify = (text: string) =>
     .replace(/\s+/g, '-')
     .replace(/[^\w\-]+/g, '')
     .replace(/\-\-+/g, '-');
+
+async function triggerPageRevalidation(doc: any, req: any) {
+  if (!doc?.tenant) return;
+  try {
+    let tenantSlug = typeof doc.tenant === 'object' ? doc.tenant.slug : null;
+    let customDomain = typeof doc.tenant === 'object' ? doc.tenant.customDomain : null;
+    if (!tenantSlug) {
+      const tenantDoc: any = await req.payload.findByID({
+        collection: 'tenants',
+        id: String(doc.tenant),
+        overrideAccess: true,
+      });
+      tenantSlug = tenantDoc?.slug || null;
+      customDomain = tenantDoc?.customDomain || null;
+    }
+    if (tenantSlug) {
+      await revalidateTenantStorefront(tenantSlug, customDomain);
+    }
+  } catch (err) {
+    console.error('Page cache revalidation error:', err);
+  }
+}
 
 export const Pages: CollectionConfig = {
   slug: 'pages',
@@ -23,9 +46,9 @@ export const Pages: CollectionConfig = {
         const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
         return { tenant: { equals: tenantId } };
       }
-      return true; // Public read for storefront
+      return true;
     },
-    create: ({ req: { user } }) => Boolean(user),
+    create: ({ req: { user } }) => Boolean(user?.role === 'super-admin' || user?.tenant),
     update: ({ req: { user } }) => {
       if (user?.role === 'super-admin') return true;
       if (user?.tenant) {
@@ -55,6 +78,18 @@ export const Pages: CollectionConfig = {
           data.slug = slugify(data.slug);
         }
         return data;
+      },
+    ],
+    afterChange: [
+      async ({ doc, req }) => {
+        await triggerPageRevalidation(doc, req);
+        return doc;
+      },
+    ],
+    afterDelete: [
+      async ({ doc, req }) => {
+        await triggerPageRevalidation(doc, req);
+        return doc;
       },
     ],
   },
@@ -128,7 +163,6 @@ export const Pages: CollectionConfig = {
       type: 'blocks',
       label: 'Page Layout Blocks (Shopify / Elementor Style Builder)',
       blocks: [
-        // 1. Hero Banner Block
         {
           slug: 'heroBanner',
           labels: { singular: 'Hero Banner', plural: 'Hero Banners' },
@@ -140,7 +174,6 @@ export const Pages: CollectionConfig = {
             { name: 'buttonText', type: 'text', defaultValue: 'অর্ডার করতে ক্লিক করুন', label: 'CTA Button Text' },
           ],
         },
-        // 2. Dynamic Product Grid Block
         {
           slug: 'productGrid',
           labels: { singular: 'Product Grid Catalog', plural: 'Product Grids' },
@@ -150,7 +183,6 @@ export const Pages: CollectionConfig = {
             { name: 'limit', type: 'number', defaultValue: 8, label: 'Max Products to Display' },
           ],
         },
-        // 3. Product Spotlight (1-Click Cash on Delivery Buy Block)
         {
           slug: 'productSpotlight',
           labels: { singular: 'Single Product Spotlight (Quick Sale)', plural: 'Product Spotlights' },
@@ -160,7 +192,6 @@ export const Pages: CollectionConfig = {
             { name: 'fomoText', type: 'text', defaultValue: '🔥 স্টক সীমিত! প্রডাক্ট হাতে পেয়ে টাকা পরিশোধ করুন', label: 'FOMO / Guarantee Message' },
           ],
         },
-        // 4. Trust Badges & Feature Grid Block
         {
           slug: 'featureGrid',
           labels: { singular: 'Trust & Feature Grid (Badges)', plural: 'Feature Grids' },
@@ -178,7 +209,6 @@ export const Pages: CollectionConfig = {
             },
           ],
         },
-        // 5. Customer Testimonials Block
         {
           slug: 'testimonials',
           labels: { singular: 'Customer Testimonials', plural: 'Testimonial Blocks' },
@@ -196,7 +226,6 @@ export const Pages: CollectionConfig = {
             },
           ],
         },
-        // 6. FAQ Accordion Block
         {
           slug: 'faqAccordion',
           labels: { singular: 'FAQ Accordion', plural: 'FAQ Accordions' },

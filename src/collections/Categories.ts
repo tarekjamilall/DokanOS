@@ -1,4 +1,28 @@
+// src/collections/Categories.ts
 import type { CollectionConfig } from 'payload';
+import { revalidateTenantStorefront } from '../lib/cache/revalidate';
+
+async function triggerCategoryRevalidation(doc: any, req: any) {
+  if (!doc?.tenant) return;
+  try {
+    let tenantSlug = typeof doc.tenant === 'object' ? doc.tenant.slug : null;
+    let customDomain = typeof doc.tenant === 'object' ? doc.tenant.customDomain : null;
+    if (!tenantSlug) {
+      const tenantDoc: any = await req.payload.findByID({
+        collection: 'tenants',
+        id: String(doc.tenant),
+        overrideAccess: true,
+      });
+      tenantSlug = tenantDoc?.slug || null;
+      customDomain = tenantDoc?.customDomain || null;
+    }
+    if (tenantSlug) {
+      await revalidateTenantStorefront(tenantSlug, customDomain);
+    }
+  } catch (err) {
+    console.error('Category cache revalidation error:', err);
+  }
+}
 
 export const Categories: CollectionConfig = {
   slug: 'categories',
@@ -13,9 +37,9 @@ export const Categories: CollectionConfig = {
         const tenantId = typeof user.tenant === 'object' ? user.tenant.id : user.tenant;
         return { tenant: { equals: tenantId } };
       }
-      return true; // Public read for storefront
+      return true;
     },
-    create: ({ req: { user } }) => Boolean(user),
+    create: ({ req: { user } }) => Boolean(user?.role === 'super-admin' || user?.tenant),
     update: ({ req: { user } }) => {
       if (user?.role === 'super-admin') return true;
       if (user?.tenant) {
@@ -40,6 +64,18 @@ export const Categories: CollectionConfig = {
           data.tenant = typeof req.user.tenant === 'object' ? req.user.tenant.id : req.user.tenant;
         }
         return data;
+      },
+    ],
+    afterChange: [
+      async ({ doc, req }) => {
+        await triggerCategoryRevalidation(doc, req);
+        return doc;
+      },
+    ],
+    afterDelete: [
+      async ({ doc, req }) => {
+        await triggerCategoryRevalidation(doc, req);
+        return doc;
       },
     ],
   },
