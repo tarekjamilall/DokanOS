@@ -1,17 +1,12 @@
 // src/lib/tenant/domains.ts
 
 /**
- * প্ল্যাটফর্মের মূল (Root) ডোমেইনসমূহ।
- * .env ফাইলে NEXT_PUBLIC_PLATFORM_DOMAINS="primewv.com,hafijatto.com,dokan-os.vercel.app"
- * সেট করে যেকোনো সময় নতুন ডোমেইন যোগ করা যাবে।
+ * .env ফাইলে NEXT_PUBLIC_PLATFORM_DOMAINS বা NEXT_PUBLIC_ROOT_DOMAIN না থাকলে
+ * শুধু localhost ব্যবহার করবে। বাকি ডোমেইনগুলো সুপার-অ্যাডমিনের Global Settings -> Domains থেকে আসবে।
  */
 export function getPlatformRootDomains(): string[] {
   const envList = process.env.NEXT_PUBLIC_PLATFORM_DOMAINS;
-  const fallback = [
-    process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'primewv.com',
-    'hafijatto.com',
-    'dokan-os.vercel.app',
-  ];
+  const fallback = [process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'localhost'];
 
   const raw = envList ? envList.split(',') : fallback;
   return Array.from(
@@ -24,7 +19,7 @@ export function getPlatformRootDomains(): string[] {
 }
 
 /**
- * একটি টেন্যান্ট স্টোরের দেখানোর জন্য আসল ডোমেইন বের করা (কাস্টম ডোমেইন থাকলে সেটি, না থাকলে সাবডোমেইন + নির্বাচিত রুট ডোমেইন)
+ * একটি টেন্যান্ট স্টোরের দেখানোর জন্য আসল ডোমেইন বের করা
  */
 export function getStoreDisplayDomain(store: {
   slug?: string;
@@ -38,7 +33,7 @@ export function getStoreDisplayDomain(store: {
   const root =
     (store?.rootDomain && store.rootDomain.trim().toLowerCase()) ||
     getPlatformRootDomains()[0] ||
-    'primewv.com';
+    'localhost';
 
   return `${slug}.${root}`;
 }

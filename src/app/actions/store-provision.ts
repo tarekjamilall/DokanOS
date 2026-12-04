@@ -14,7 +14,8 @@ interface CreateStoreInput {
   ownerName: string;
   ownerEmail: string;
   ownerPhone: string;
-  planId: 'starter' | 'business' | 'enterprise';
+  planId?: string;
+  planRef?: string;
   selectedThemeId: string;
   customBlocks?: SectionBlock[];
 }
@@ -32,6 +33,12 @@ export async function provisionNewTenantStore(input: CreateStoreInput) {
   const homeBlocks = input.customBlocks?.length ? input.customBlocks : theme.pages.home;
   const cleanEmail = input.ownerEmail.trim().toLowerCase();
   const cleanPhone = input.ownerPhone?.trim() || '';
+  const cleanCustomDomain = input.customDomain
+    ?.trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/+$/, '');
 
   const newTenant = await payload.create({
     collection: 'tenants',
@@ -39,9 +46,12 @@ export async function provisionNewTenantStore(input: CreateStoreInput) {
       name: input.name.trim(),
       slug: input.slug.toLowerCase().trim(),
       rootDomain: input.rootDomain?.trim().toLowerCase() || 'primewv.com',
-      customDomain: input.customDomain?.trim().toLowerCase() || null,
+      ...(cleanCustomDomain ? { customDomain: cleanCustomDomain } : {}),
       status: 'active',
-      planType: input.planId || 'business',
+      ...(input.planRef ? { planRef: input.planRef } : {}),
+      planType: (['starter', 'business', 'enterprise', 'custom'].includes(input.planId || '')
+        ? input.planId
+        : 'business') as 'starter' | 'business' | 'enterprise' | 'custom',
       merchantEmail: cleanEmail,
       contactPhone: cleanPhone,
       helplinePhone: cleanPhone,

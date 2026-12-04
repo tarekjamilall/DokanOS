@@ -35,7 +35,7 @@ export default function BlockRenderer({
   products = [],
   categories = [],
   activeCategory = 'all',
-  primaryColor = '#8A1538',
+  primaryColor = '#4f46e5',
 }: BlockRendererProps) {
   const router = useRouter();
 
@@ -63,16 +63,16 @@ export default function BlockRenderer({
   }
 
   return (
-    <div className="space-y-12 font-sans">
+    <div className="space-y-10 font-sans">
       {activeBlocks.map((block) => {
         const customBg = block.bgColor || undefined;
         const customColor = block.textColor || undefined;
-        const paddingClass = block.paddingY || 'py-8';
+        const paddingClass = block.paddingY || 'py-4';
         const settings = block.settings || {};
 
         switch (block.type) {
           /* -------------------------------------------------------------
-           * 1. HERO SLIDER / HERO BANNER (T01-T05 & Legacy)
+           * 1. HERO SLIDER / HERO BANNER (T01–T05 Glass Dark Style)
            * ------------------------------------------------------------- */
           case 'hero_slider':
           case 'hero-banner': {
@@ -81,18 +81,15 @@ export default function BlockRenderer({
                 ? settings.slides[0]
                 : null;
             const heading =
-              settings.title ||
-              firstSlide?.title ||
-              `${storeName} — সেরা দামে ১০০% অরিজিনাল পণ্য`;
+              firstSlide?.title || settings.title || `${storeName} — সেরা দামে ১০০% অরিজিনাল পণ্য`;
             const subheading =
-              settings.subtitle ||
               firstSlide?.subtitle ||
+              settings.subtitle ||
               'সারা বাংলাদেশে ক্যাশ অন ডেলিভারি সুবিধায় দ্রুততম সময়ে আপনার পছন্দের পণ্য বুঝে নিন।';
-            const buttonText =
-              settings.button_text || firstSlide?.button_text || '🛍️ কালেকশন দেখুন';
-            const ctaLink = settings.link || firstSlide?.link || '#products';
+            const badgeText = settings.badge_text || `${storeName} এক্সক্লুসিভ কালেকশন`;
+            const buttonText = firstSlide?.button_text || settings.button_text || 'এখনই কিনুন';
+            const ctaLink = firstSlide?.link || settings.link || '#products';
             const heroImage =
-              settings.desktop_img ||
               firstSlide?.desktop_img ||
               'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80';
 
@@ -102,17 +99,13 @@ export default function BlockRenderer({
                 style={{ backgroundColor: customBg }}
                 className={`w-full rounded-3xl ${paddingClass} transition-all`}
               >
-                <div
-                  style={{ background: 'var(--glass-dark-bg, #0f172a)' }}
-                  className="text-white rounded-3xl p-6 sm:p-10 relative overflow-hidden shadow-xl border border-white/10"
-                >
+                <div className="glass-dark text-white rounded-3xl p-6 sm:p-10 relative overflow-hidden shadow-xl">
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
                     <div className="md:col-span-7 space-y-4 text-center md:text-left">
-                      <div className="inline-flex items-center gap-2 bg-white/10 border border-white/20 text-white/90 text-xs px-3.5 py-1.5 rounded-full font-bold">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span>{storeName} এক্সক্লুসিভ কালেকশন</span>
+                      <div className="inline-flex items-center gap-2 bg-white/10 border border-white/20 text-amber-200 text-xs px-3.5 py-1.5 rounded-full font-bold">
+                        <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse" />
+                        <span>{badgeText}</span>
                       </div>
-
                       <h1 className="text-2xl sm:text-4xl font-black leading-tight tracking-tight">
                         {heading}
                       </h1>
@@ -126,8 +119,7 @@ export default function BlockRenderer({
                               ? `/${domain}${ctaLink === '/' ? '' : ctaLink}`
                               : ctaLink
                           }
-                          style={{ background: `var(--btn-grad, ${primaryColor})` }}
-                          className="px-6 py-3 rounded-xl font-extrabold text-xs text-white shadow-lg transition hover:opacity-90"
+                          className="btn-grad-buy px-6 py-3 rounded-xl font-extrabold text-xs text-white"
                         >
                           {buttonText}
                         </Link>
@@ -136,7 +128,7 @@ export default function BlockRenderer({
 
                     <div className="md:col-span-5 flex justify-center">
                       <div className="w-full max-w-xs bg-black/25 p-3 rounded-2xl border border-white/15 shadow-2xl">
-                        <div className="h-56 rounded-xl bg-stone-800 overflow-hidden relative">
+                        <div className="h-56 rounded-xl bg-black/30 overflow-hidden relative">
                           <img
                             src={heroImage}
                             alt={heading}
@@ -152,30 +144,36 @@ export default function BlockRenderer({
           }
 
           /* -------------------------------------------------------------
-           * 2. TAXONOMY / CATEGORY SHOWCASE (T01-T05 & Legacy)
+           * 2. TAXONOMY / CATEGORY SHOWCASE
            * ------------------------------------------------------------- */
           case 'taxonomy_loop':
           case 'category-showcase': {
-            const sectionTitle = settings.title || '📂 ক্যাটাগরি অনুযায়ী প্রডাক্ট খুঁজুন';
+            const sectionTitle = settings.title || 'জনপ্রিয় ক্যাটাগরি';
             const limit = Number(settings.limit) || categories.length || 6;
             const visibleCategories = categories.slice(0, limit);
-            const cardRadius = settings.shape === 'circle' ? 'rounded-full' : 'rounded-2xl';
 
             return (
               <section
                 key={block.id}
                 style={{ backgroundColor: customBg, color: customColor }}
-                className={`space-y-4 rounded-3xl ${paddingClass}`}
+                className={`glass-card rounded-3xl p-5 sm:p-6 space-y-4 ${paddingClass}`}
               >
-                <h2 className="text-sm sm:text-base font-extrabold">{sectionTitle}</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm sm:text-base font-black text-brand-dark">
+                    {sectionTitle}
+                  </h2>
+                  <Link href={`/${domain}/shop`} className="text-xs font-bold text-brand hover:underline">
+                    সব দেখুন →
+                  </Link>
+                </div>
                 {visibleCategories.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
                     <Link
                       href={`/${domain}`}
-                      className={`p-3.5 ${cardRadius} border text-center transition ${
+                      className={`p-3.5 rounded-2xl border text-center transition ${
                         activeCategory === 'all'
-                          ? 'bg-stone-900 text-white border-stone-900'
-                          : 'bg-white text-stone-800 border-stone-200'
+                          ? 'glass-dark text-white border-transparent'
+                          : 'bg-brand-soft text-brand-dark border-brand'
                       }`}
                     >
                       <span className="text-xs font-bold">সব ক্যাটাগরি</span>
@@ -184,10 +182,10 @@ export default function BlockRenderer({
                       <Link
                         key={cat.id}
                         href={`/${domain}?category=${cat.slug}`}
-                        className={`p-3.5 ${cardRadius} border text-center transition ${
+                        className={`p-3.5 rounded-2xl border text-center transition ${
                           activeCategory === cat.slug
-                            ? 'bg-stone-900 text-white border-stone-900'
-                            : 'bg-white text-stone-800 border-stone-200'
+                            ? 'glass-dark text-white border-transparent'
+                            : 'bg-brand-soft text-brand-dark border-brand hover:opacity-90'
                         }`}
                       >
                         <span className="text-xs font-bold line-clamp-1">{cat.name}</span>
@@ -200,30 +198,24 @@ export default function BlockRenderer({
           }
 
           /* -------------------------------------------------------------
-           * 3. FLASH SALE BANNER (T01-T05)
+           * 3. FLASH SALE BANNER
            * ------------------------------------------------------------- */
           case 'flash_sale':
             return (
               <section key={block.id} className={paddingClass}>
-                <div
-                  style={{
-                    backgroundColor: 'var(--brand-soft, #fff1f2)',
-                    borderColor: 'var(--brand-border, #fecdd3)',
-                  }}
-                  className="border rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4"
-                >
+                <div className="glass-dark text-white rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-md">
                   <div className="space-y-1 text-center sm:text-left">
-                    <h2 style={{ color: primaryColor }} className="text-base sm:text-lg font-black">
+                    <span className="inline-block text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-amber-300">
+                      {settings.badge_text || 'বিশেষ ছাড়'}
+                    </span>
+                    <h2 className="text-base sm:text-lg font-black">
                       ⚡ {settings.title || 'ফ্ল্যাশ ডিল অফার'}
                     </h2>
-                    <p className="text-xs font-bold text-stone-700">
-                      {settings.badge_text || '৫০% পর্যন্ত ছাড় সীমিত সময়ের জন্য!'}
-                    </p>
+                    {settings.subtitle && (
+                      <p className="text-xs text-white/80">{settings.subtitle}</p>
+                    )}
                   </div>
-                  <div
-                    style={{ background: `var(--btn-grad, ${primaryColor})` }}
-                    className="px-4 py-2 rounded-xl text-white text-xs font-extrabold font-mono"
-                  >
+                  <div className="btn-grad-buy px-4 py-2 rounded-xl text-white text-xs font-extrabold font-mono">
                     {settings.duration_hours || 24} ঘণ্টা বাকি
                   </div>
                 </div>
@@ -231,33 +223,37 @@ export default function BlockRenderer({
             );
 
           /* -------------------------------------------------------------
-           * 4. PRODUCT DISPLAY GRID (T01-T05 & Legacy)
+           * 4. PRODUCT DISPLAY GRID
            * ------------------------------------------------------------- */
           case 'product_grid':
           case 'product-grid': {
             const sectionTitle =
-              settings.title || `🛍️ আমাদের প্রডাক্ট কালেকশন (${products.length})`;
+              settings.title || `আমাদের প্রডাক্ট কালেকশন (${products.length})`;
             const limit = Number(settings.limit) || products.length || 12;
             const visibleProducts = products.slice(0, limit);
-            const gridColsClass =
-              Number(settings.columns) === 3
-                ? 'grid-cols-2 sm:grid-cols-3'
-                : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
 
             return (
               <section
                 key={block.id}
                 id="products"
                 style={{ backgroundColor: customBg, color: customColor }}
-                className={`space-y-4 rounded-3xl ${paddingClass}`}
+                className={`glass-card rounded-3xl p-5 sm:p-6 space-y-4 ${paddingClass}`}
               >
-                <h2 className="text-sm sm:text-base font-extrabold">{sectionTitle}</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm sm:text-base font-black text-brand-dark">
+                    {sectionTitle}
+                  </h2>
+                  <Link href={`/${domain}/shop`} className="text-xs font-bold text-brand hover:underline">
+                    সব প্রোডাক্ট →
+                  </Link>
+                </div>
+
                 {visibleProducts.length === 0 ? (
-                  <div className="bg-white p-8 rounded-2xl border border-stone-200 text-center">
+                  <div className="bg-white/80 p-8 rounded-2xl border border-brand text-center">
                     <p className="text-xs font-bold text-stone-600">কোনো প্রডাক্ট পাওয়া যায়নি</p>
                   </div>
                 ) : (
-                  <div className={`grid ${gridColsClass} gap-4`}>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                     {visibleProducts.map((product: any) => {
                       const imgUrl = getProductImageUrl(product);
                       const displayPrice = product.salePrice || product.price || 0;
@@ -265,10 +261,13 @@ export default function BlockRenderer({
                       return (
                         <div
                           key={product.id}
-                          className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-2xs p-3 space-y-3 flex flex-col justify-between"
+                          className="bg-white rounded-2xl border border-brand overflow-hidden shadow-2xs p-3 space-y-3 flex flex-col justify-between"
                         >
                           <div className="space-y-2">
-                            <div className="h-44 rounded-xl bg-stone-100 overflow-hidden relative border border-stone-100">
+                            <Link
+                              href={`/${domain}/${product.slug}`}
+                              className="block h-44 rounded-xl bg-brand-soft overflow-hidden relative border border-brand"
+                            >
                               {imgUrl ? (
                                 <img
                                   src={imgUrl}
@@ -276,16 +275,19 @@ export default function BlockRenderer({
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-stone-400 font-mono text-xs">
+                                <div className="w-full h-full flex items-center justify-center text-brand font-mono text-xs">
                                   No Image
                                 </div>
                               )}
-                            </div>
-                            <h3 className="text-xs font-bold text-stone-900 line-clamp-2">
+                            </Link>
+                            <Link
+                              href={`/${domain}/${product.slug}`}
+                              className="text-xs font-bold text-brand-dark line-clamp-2 hover:underline block"
+                            >
                               {product.title}
-                            </h3>
+                            </Link>
                             <div className="flex items-baseline gap-2">
-                              <span style={{ color: primaryColor }} className="text-sm font-black">
+                              <span className="text-sm font-black text-brand">
                                 ৳ {displayPrice}
                               </span>
                               {product.salePrice && product.price > product.salePrice && (
@@ -298,8 +300,7 @@ export default function BlockRenderer({
                           <button
                             type="button"
                             onClick={() => handleBuyNow(product.id)}
-                            style={{ background: `var(--btn-grad, ${primaryColor})` }}
-                            className="w-full py-2.5 text-white font-extrabold text-xs rounded-xl shadow-2xs transition hover:opacity-90 cursor-pointer"
+                            className="btn-grad-buy w-full py-2.5 text-white font-extrabold text-xs rounded-xl cursor-pointer"
                           >
                             অর্ডার করুন
                           </button>
@@ -313,24 +314,24 @@ export default function BlockRenderer({
           }
 
           /* -------------------------------------------------------------
-           * 5. TRUST BADGES (T01-T05)
+           * 5. TRUST BADGES
            * ------------------------------------------------------------- */
           case 'trust_badges':
             return (
               <section key={block.id} className={paddingClass}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
                   {settings.show_cod !== false && (
-                    <div className="p-4 bg-white rounded-2xl border border-stone-200 text-xs font-extrabold text-stone-800 shadow-2xs">
+                    <div className="glass-card p-4 rounded-2xl border border-brand text-xs font-extrabold text-brand-dark">
                       💵 ক্যাশ অন ডেলিভারি সুবিধা
                     </div>
                   )}
                   {settings.show_return !== false && (
-                    <div className="p-4 bg-white rounded-2xl border border-stone-200 text-xs font-extrabold text-stone-800 shadow-2xs">
+                    <div className="glass-card p-4 rounded-2xl border border-brand text-xs font-extrabold text-brand-dark">
                       🔄 ৭ দিনের সহজ রিটার্ন পলিসি
                     </div>
                   )}
                   {settings.show_support !== false && (
-                    <div className="p-4 bg-white rounded-2xl border border-stone-200 text-xs font-extrabold text-stone-800 shadow-2xs">
+                    <div className="glass-card p-4 rounded-2xl border border-brand text-xs font-extrabold text-brand-dark">
                       🚚 সারা বাংলাদেশে দ্রুত ডেলিভারি
                     </div>
                   )}
@@ -346,7 +347,7 @@ export default function BlockRenderer({
               <section
                 key={block.id}
                 style={{ backgroundColor: customBg, color: customColor }}
-                className={`w-full rounded-3xl p-6 sm:p-10 border border-stone-200/80 shadow-2xs space-y-6 ${paddingClass}`}
+                className={`glass-card w-full rounded-3xl p-6 sm:p-10 space-y-6 ${paddingClass}`}
               >
                 {(block.elements || []).map((el: any) => {
                   const alignClass =
@@ -420,7 +421,7 @@ export default function BlockRenderer({
                           className="w-full h-full"
                           allowFullScreen
                           title="Video Embed"
-                        ></iframe>
+                        />
                       </div>
                     );
                   }

@@ -1,15 +1,35 @@
+// src/app/(frontend)/[domain]/StorefrontClient.tsx
 'use client';
 
-import React from 'react';
-import Navbar from '@/components/storefront/navigation/Navbar';
-import Footer from '@/components/storefront/navigation/Footer';
-import BlockRenderer from '@/components/storefront/BlockRenderer';
+import React, { useState } from 'react';
+import {
+  THEME_REGISTRY,
+  SectionBlock,
+  PageKey,
+} from '@/data/templates/theme-registry';
+import { StoreHeader, StoreFooter } from '@/components/storefront/blocks/StoreHeaderFooter';
+import HeroSections from '@/components/storefront/blocks/HeroSections';
+import CategorySections from '@/components/storefront/blocks/CategorySections';
+import ProductGridSections from '@/components/storefront/blocks/ProductGridSections';
+import PromoDealSections from '@/components/storefront/blocks/PromoDealSections';
+import ReviewsSections from '@/components/storefront/blocks/ReviewsSections';
+import TrustBadgeSections from '@/components/storefront/blocks/TrustBadgeSections';
+import PageRenderer from '@/components/storefront/pages/PageRenderer';
+// import { CartItem } from '@/components/storefront/pages/types';
+
+type CartItem = {
+  id: string;
+  title: string;
+  price: number;
+  quantity: number;
+  image: string;
+};
 
 type Props = {
   domain: string;
   storeName: string;
   tenant?: any;
-  products: any[];
+  products?: any[];
   categories?: any[];
   activeCategory?: string;
 };
@@ -18,27 +38,92 @@ export default function StorefrontClient({
   domain,
   storeName,
   tenant = {},
-  products = [],
-  categories = [],
-  activeCategory = 'all',
 }: Props) {
   const themeConfig = (tenant?.themeConfig as Record<string, any>) || {};
-  const activeTemplateId =
-    themeConfig?.templateId || tenant?.activeTemplate || 'template-01';
-  const primaryColor =
-    themeConfig?.styles?.primaryColor || tenant?.primaryColor || '#4f46e5';
-  const accentColor =
-    themeConfig?.styles?.accentColor || '#9333ea';
+  const fallbackTheme = Object.values(THEME_REGISTRY).at(0);
 
-  // বিল্ডার (themeConfig.pages.home) অথবা পুরনো (homeBlocks) থেকে ব্লক পড়া
-  const rawBlocks: any[] =
-    themeConfig?.pages?.home || tenant?.homeBlocks || [];
+  const activeTemplateId: string =
+    themeConfig?.templateId && THEME_REGISTRY[themeConfig.templateId]
+      ? themeConfig.templateId
+      : fallbackTheme?.id || 'template-01';
 
-  // উভয় ফরম্যাট (status: 'active' এবং enabled: true) সাপোর্ট করা
-  const blocks = rawBlocks.map((b) => ({
-    ...b,
-    enabled: b.enabled !== undefined ? b.enabled : b.status === 'active',
-  }));
+  const currentTheme = THEME_REGISTRY[activeTemplateId] || fallbackTheme;
+
+  const primaryColor: string =
+    themeConfig?.styles?.primaryColor ||
+    tenant?.primaryColor ||
+    currentTheme?.styles.primaryColor ||
+    '#4f46e5';
+
+  const accentColor: string =
+    themeConfig?.styles?.accentColor ||
+    currentTheme?.styles.accentColor ||
+    '#9333ea';
+
+  const blocks: SectionBlock[] =
+    Array.isArray(themeConfig?.pages?.home) && themeConfig.pages.home.length > 0
+      ? themeConfig.pages.home
+      : currentTheme?.pages.home || [];
+
+  const pageCopy: Record<string, Record<string, string>> =
+    themeConfig?.pageCopy || {};
+
+  const [activePage, setActivePage] = useState<PageKey>('home');
+  const [cart, setCart] = useState<CartItem[]>([]);
+
+  const handleUpdateCartQty = (id: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.id === id ? { ...item, quantity: Math.max(0, item.quantity + delta) } : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveFromCart = (id: string) => {
+    setCart((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleNavigatePage = (page: PageKey) => {
+    setActivePage(page);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const renderHomeBlock = (block: SectionBlock) => {
+    const commonProps = {
+      block,
+      isEditorMode: false,
+      selectedElKey: null,
+      onNavigatePage: handleNavigatePage,
+    };
+
+    switch (block.type) {
+      case 'hero_slider':
+      case 'hero_banner':
+        return <HeroSections {...commonProps} />;
+      case 'taxonomy_loop':
+      case 'category_grid':
+        return <CategorySections {...commonProps} />;
+      case 'product_grid':
+        return <ProductGridSections {...commonProps} />;
+      case 'flash_sale':
+      case 'promo_banner':
+      case 'deal_spotlight':
+      case 'editorial_showcase':
+        return <PromoDealSections {...commonProps} />;
+      case 'reviews_social':
+        return <ReviewsSections {...commonProps} />;
+      case 'trust_badges':
+        return <TrustBadgeSections {...commonProps} />;
+      default:
+        return null;
+    }
+  };
 
   return (
     <div
@@ -49,69 +134,44 @@ export default function StorefrontClient({
           '--brand-accent': accentColor,
         } as React.CSSProperties
       }
-      className="min-h-screen aura-canvas text-stone-800 font-sans flex flex-col justify-between"
+      className="min-h-screen aura-canvas bg-[#f8fafc] text-slate-900 font-sans flex flex-col justify-between"
     >
       <div>
-        {/* 🧭 Dynamic Header / Navbar Component */}
-        <Navbar
-          domain={domain}
-          storeName={storeName}
-          brandLogo={tenant?.brandLogo || ''}
-          primaryColor={primaryColor}
-          headerLayout={tenant?.headerLayout || 'layout-1'}
-          showAnnouncement={tenant?.showAnnouncement ?? true}
-          announcementText={
-            tenant?.announcementText ||
-            '🎉 ক্যাশ অন ডেলিভারি (COD) সুবিধা উপলব্ধ | সারা বাংলাদেশে দ্রুত ডেলিভারি'
-          }
-          announcementBg={tenant?.announcementBg || '#0f172a'}
-          announcementTextColor={tenant?.announcementTextColor || '#ffffff'}
-          headerLinks={
-            tenant?.headerLinks || [
-              { label: 'হোম', url: '/' },
-              { label: 'সব প্রোডাক্ট', url: '/shop' },
-              { label: 'আমাদের কথা', url: '/about-us' },
-              { label: 'যোগাযোগ', url: '/contact-us' },
-            ]
-          }
-          showSearchBar={tenant?.showSearchBar ?? true}
-          showCartIcon={tenant?.showCartIcon ?? true}
-          helplinePhone={tenant?.helplinePhone || tenant?.whatsappNumber || '01700000000'}
-          stickyHeader={tenant?.stickyHeader ?? true}
+        <StoreHeader
+          storeName={storeName || domain.toUpperCase()}
+          cartCount={totalCartCount}
+          isEditorMode={false}
+          onNavigatePage={handleNavigatePage}
+          onOpenCart={() => handleNavigatePage('cart')}
         />
 
-        {/* 🧩 Dynamic Block-Based Page Renderer Engine */}
-        <main className="max-w-7xl mx-auto px-4 py-8">
-          <BlockRenderer
-            blocks={blocks}
-            domain={domain}
-            storeName={storeName}
-            products={products}
-            categories={categories}
-            activeCategory={activeCategory}
-            primaryColor={primaryColor}
-          />
-        </main>
+        {activePage === 'home' ? (
+          <main className="space-y-6 sm:space-y-8 py-4 sm:py-6">
+            {blocks.map((block) => {
+              if (block.status !== 'active') return null;
+              return <div key={block.id}>{renderHomeBlock(block)}</div>;
+            })}
+          </main>
+        ) : (
+          <main>
+            <PageRenderer
+              pageKey={activePage}
+              pageCopy={pageCopy}
+              isEditorMode={false}
+              selectedElKey={null}
+              onNavigatePage={handleNavigatePage}
+              storeName={storeName || domain.toUpperCase()}
+              cart={cart}
+              onUpdateCartQty={handleUpdateCartQty}
+              onRemoveFromCart={handleRemoveFromCart}
+            />
+          </main>
+        )}
       </div>
 
-      {/* 📌 Dynamic Footer Component */}
-      <Footer
-        domain={domain}
-        storeName={storeName}
-        brandLogo={tenant?.brandLogo || ''}
-        primaryColor={primaryColor}
-        footerAboutText={
-          tenant?.footerAboutText ||
-          'আমরা প্রিমিয়াম মানের পণ্য এবং সেরা কাস্টমার সার্ভিস প্রদান করতে প্রতিশ্রুতিবদ্ধ।'
-        }
-        supportPhone={tenant?.supportPhone || tenant?.helplinePhone || '01700000000'}
-        supportEmail={tenant?.supportEmail || 'support@example.com'}
-        address={tenant?.address || 'ঢাকা, বাংলাদেশ'}
-        copyrightText={tenant?.copyrightText || `© 2026 ${storeName}. All Rights Reserved.`}
-        facebookUrl={tenant?.facebookUrl || ''}
-        instagramUrl={tenant?.instagramUrl || ''}
-        youtubeUrl={tenant?.youtubeUrl || ''}
-        showTrustBadges={tenant?.showTrustBadges ?? true}
+      <StoreFooter
+        storeName={storeName || domain.toUpperCase()}
+        onNavigatePage={handleNavigatePage}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 /* =========================================================
    DokanOS Multi-Theme Storefront Tokens (T01 - T05)
    ========================================================= */
+   @import "../styles/storefront-themes.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

@@ -75,6 +75,8 @@ export interface Config {
     pages: Page;
     media: Media;
     coupons: Coupon;
+    plans: Plan;
+    'platform-domains': PlatformDomain;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -90,6 +92,8 @@ export interface Config {
     pages: PagesSelect<false> | PagesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     coupons: CouponsSelect<false> | CouponsSelect<true>;
+    plans: PlansSelect<false> | PlansSelect<true>;
+    'platform-domains': PlatformDomainsSelect<false> | PlatformDomainsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -227,6 +231,7 @@ export interface Tenant {
     | number
     | boolean
     | null;
+  planRef?: (string | null) | Plan;
   planType: 'starter' | 'business' | 'enterprise' | 'custom';
   subscriptionPlan?: {
     maxProducts?: number | null;
@@ -234,11 +239,34 @@ export interface Tenant {
     allowCustomDomain?: boolean | null;
     allowPremiumTemplates?: boolean | null;
   };
+  manualAccessUntil?: string | null;
+  customBillingAmount?: number | null;
+  customBillingNote?: string | null;
   status?: ('active' | 'trial' | 'suspended') | null;
   customLimits?: {
     productLimit?: number | null;
     storageLimitMB?: number | null;
   };
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "plans".
+ */
+export interface Plan {
+  id: string;
+  name: string;
+  slug: string;
+  priceBDT: number;
+  billingCycle?: ('monthly' | 'yearly' | 'lifetime') | null;
+  maxProducts: number;
+  storageLimitMB: number;
+  allowCustomDomain?: boolean | null;
+  allowPremiumTemplates?: boolean | null;
+  isPopular?: boolean | null;
+  isActive?: boolean | null;
+  description?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -484,6 +512,20 @@ export interface Coupon {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "platform-domains".
+ */
+export interface PlatformDomain {
+  id: string;
+  domain: string;
+  isPrimary?: boolean | null;
+  isActive?: boolean | null;
+  wildcardVerified?: boolean | null;
+  notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -537,6 +579,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'coupons';
         value: string | Coupon;
+      } | null)
+    | ({
+        relationTo: 'plans';
+        value: string | Plan;
+      } | null)
+    | ({
+        relationTo: 'platform-domains';
+        value: string | PlatformDomain;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -647,6 +697,7 @@ export interface TenantsSelect<T extends boolean = true> {
   ga4MeasurementId?: T;
   apiTokens?: T;
   headerLinks?: T;
+  planRef?: T;
   planType?: T;
   subscriptionPlan?:
     | T
@@ -656,6 +707,9 @@ export interface TenantsSelect<T extends boolean = true> {
         allowCustomDomain?: T;
         allowPremiumTemplates?: T;
       };
+  manualAccessUntil?: T;
+  customBillingAmount?: T;
+  customBillingNote?: T;
   status?: T;
   customLimits?:
     | T
@@ -906,6 +960,38 @@ export interface CouponsSelect<T extends boolean = true> {
   minOrderAmount?: T;
   expirationDate?: T;
   tenant?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "plans_select".
+ */
+export interface PlansSelect<T extends boolean = true> {
+  name?: T;
+  slug?: T;
+  priceBDT?: T;
+  billingCycle?: T;
+  maxProducts?: T;
+  storageLimitMB?: T;
+  allowCustomDomain?: T;
+  allowPremiumTemplates?: T;
+  isPopular?: T;
+  isActive?: T;
+  description?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "platform-domains_select".
+ */
+export interface PlatformDomainsSelect<T extends boolean = true> {
+  domain?: T;
+  isPrimary?: T;
+  isActive?: T;
+  wildcardVerified?: T;
+  notes?: T;
   updatedAt?: T;
   createdAt?: T;
 }

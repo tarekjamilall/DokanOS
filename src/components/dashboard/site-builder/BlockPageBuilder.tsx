@@ -128,10 +128,10 @@ export default function BlockPageBuilder({
             : elType === 'text'
             ? { id: `el-${Date.now()}`, type: 'text', content: 'এখানে প্যারাগ্রাফের বিবরণ লিখুন...', fontSize: 'base', textColor: '#44403c', alignment: 'left' }
             : elType === 'image'
-            ? { id: `el-${Date.now()}`, type: 'image', content: '[suspicious link removed]', alignment: 'center' }
+            ? { id: `el-${Date.now()}`, type: 'image', content: '', alignment: 'center' }
             : elType === 'button'
             ? { id: `el-${Date.now()}`, type: 'button', content: 'অর্ডার করতে ক্লিক করুন', url: '/#products', btnBg: '#8A1538', btnTextColor: '#ffffff', alignment: 'center' }
-            : { id: `el-${Date.now()}`, type: 'video', content: '[suspicious link removed]', alignment: 'center' };
+            : { id: `el-${Date.now()}`, type: 'video', content: '', alignment: 'center' };
 
         return { ...b, elements: [...currentElements, newEl] };
       })

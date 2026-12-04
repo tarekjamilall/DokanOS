@@ -3,7 +3,6 @@ import type { CollectionConfig } from 'payload';
 import { createDefaultPages } from '../lib/tenant/createDefaultPages';
 
 const superAdminOnlyUpdate = ({ req: { user } }: any) => user?.role === 'super-admin';
-const superAdminOnlyRead = ({ req: { user } }: any) => user?.role === 'super-admin';
 
 export const Tenants: CollectionConfig = {
   slug: 'tenants',
@@ -39,10 +38,69 @@ export const Tenants: CollectionConfig = {
     delete: ({ req: { user } }) => user?.role === 'super-admin',
   },
   hooks: {
-    beforeChange: [
+    beforeValidate: [
       ({ data }) => {
+        if (!data) return data;
+
+        // ১. customDomain ফাঁকা থাকলে undefined করা (যাতে unique এরর না দেয়)
+        if (typeof data.customDomain === 'string') {
+          const cleaned = data.customDomain
+            .trim()
+            .toLowerCase()
+            .replace(/^https?:\/\//, '')
+            .replace(/^www\./, '')
+            .replace(/\/+$/, '');
+          data.customDomain = cleaned ? cleaned : undefined;
+        } else if (data.customDomain === null) {
+          data.customDomain = undefined;
+        }
+
+        // ২. ইমেইল ফিল্ডগুলো ট্রিম ও ফাঁকা হলে undefined করা
+        if (typeof data.supportEmail === 'string') {
+          const cleanedSupport = data.supportEmail.trim().toLowerCase();
+          data.supportEmail = cleanedSupport ? cleanedSupport : undefined;
+        } else if (data.supportEmail === null) {
+          data.supportEmail = undefined;
+        }
+
+        if (typeof data.merchantEmail === 'string') {
+          data.merchantEmail = data.merchantEmail.trim().toLowerCase();
+        }
+
+        return data;
+      },
+    ],
+    beforeChange: [
+      async ({ data, req }) => {
         if (!data?.generatedPassword) {
           data.generatedPassword = `Store@${Math.floor(100000 + Math.random() * 900000)}`;
+        }
+
+        // ডাইনামিক প্ল্যান সিলেক্ট করা থাকলে Plans কালেকশন থেকে লিমিট নেওয়া
+        if (data?.planRef && req?.payload) {
+          try {
+            const planDoc: any = await req.payload.findByID({
+              collection: 'plans',
+              id: typeof data.planRef === 'object' ? data.planRef.id : data.planRef,
+              overrideAccess: true,
+            });
+            if (planDoc) {
+              data.subscriptionPlan = {
+                maxProducts: planDoc.maxProducts ?? 50,
+                storageLimitMB: planDoc.storageLimitMB ?? 250,
+                allowCustomDomain: Boolean(planDoc.allowCustomDomain),
+                allowPremiumTemplates: Boolean(planDoc.allowPremiumTemplates),
+              };
+              const storageText =
+                planDoc.storageLimitMB >= 1024
+                  ? `${(planDoc.storageLimitMB / 1024).toFixed(1)}GB`
+                  : `${planDoc.storageLimitMB}MB`;
+              data.planSummary = `${planDoc.name} (${planDoc.maxProducts} Prods, ${storageText})`;
+              return data;
+            }
+          } catch {
+            // fallback below
+          }
         }
 
         if (data?.planType === 'starter') {
@@ -66,7 +124,6 @@ export const Tenants: CollectionConfig = {
     ],
     afterChange: [
       async ({ doc, operation, req }) => {
-        // ১. অটো মার্চেন্ট ইউজার অ্যাকাউন্ট তৈরি
         if (operation === 'create' && doc.merchantEmail && doc.generatedPassword) {
           try {
             const existingUsers = await req.payload.find({
@@ -90,7 +147,6 @@ export const Tenants: CollectionConfig = {
           }
         }
 
-        // ২. নতুন স্টোরের জন্য অটো ৫টি ডিফল্ট লিগ্যাল পেজ সিডিং
         if (operation === 'create' && doc.id) {
           try {
             await createDefaultPages({
@@ -111,7 +167,6 @@ export const Tenants: CollectionConfig = {
     {
       name: 'themeConfig',
       type: 'json',
-      access: { update: superAdminOnlyUpdate },
     },
     {
       name: 'planSummary',
@@ -127,46 +182,48 @@ export const Tenants: CollectionConfig = {
           label: 'Store Details & Custom Domain',
           fields: [
             { name: 'name', type: 'text', required: true, label: 'Store / Brand Name' },
-            {
-              name: 'slug',
-              type: 'text',
-              required: true,
-              unique: true,
-              label: 'Subdomain Slug',
-              access: { update: superAdminOnlyUpdate },
-            },
-            {
-              name: 'rootDomain',
-              type: 'text',
-              defaultValue: 'primewv.com',
-              label: 'Platform Root Domain',
-              access: { update: superAdminOnlyUpdate },
-            },
+            { name: 'slug', type: 'text', required: true, unique: true, label: 'Subdomain Slug' },
+            { name: 'rootDomain', type: 'text', defaultValue: 'primewv.com', label: 'Platform Root Domain' },
             {
               name: 'customDomain',
               type: 'text',
-              unique: true,
               index: true,
-              label: 'Custom Domain (e.g. mybrand.com)',
-              access: { update: superAdminOnlyUpdate },
+              label: 'Custom Domain (Optional, e.g. mybrand.com)',
+              validate: async (val: any, { req, id }: any) => {
+                if (!val || typeof val !== 'string' || !val.trim()) return true;
+                const clean = val
+                  .trim()
+                  .toLowerCase()
+                  .replace(/^https?:\/\//, '')
+                  .replace(/^www\./, '')
+                  .replace(/\/+$/, '');
+                if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(clean)) {
+                  return 'সঠিক ডোমেইন নাম লিখুন (যেমন: mybrand.com)';
+                }
+                if (req?.payload) {
+                  const existing = await req.payload.find({
+                    collection: 'tenants',
+                    where: {
+                      and: [
+                        { customDomain: { equals: clean } },
+                        ...(id ? [{ id: { not_equals: id } }] : []),
+                      ],
+                    },
+                    limit: 1,
+                    overrideAccess: true,
+                  });
+                  if (existing.docs.length > 0) {
+                    return 'এই কাস্টম ডোমেইনটি ইতিমধ্যে অন্য স্টোরে ব্যবহৃত হচ্ছে।';
+                  }
+                }
+                return true;
+              },
             },
-            {
-              name: 'domainVerified',
-              type: 'checkbox',
-              defaultValue: false,
-              label: 'Custom Domain DNS Verified',
-              access: { update: superAdminOnlyUpdate },
-            },
+            { name: 'domainVerified', type: 'checkbox', defaultValue: false, label: 'Custom Domain DNS Verified' },
             {
               type: 'row',
               fields: [
-                {
-                  name: 'merchantEmail',
-                  type: 'email',
-                  required: true,
-                  label: 'Merchant Owner Email',
-                  access: { update: superAdminOnlyUpdate },
-                },
+                { name: 'merchantEmail', type: 'email', required: true, label: 'Merchant Owner Email' },
                 { name: 'contactPhone', type: 'text', label: 'Merchant Mobile Number' },
               ],
             },
@@ -175,7 +232,7 @@ export const Tenants: CollectionConfig = {
               type: 'text',
               label: 'Merchant Initial Password',
               defaultValue: () => `Store@${Math.floor(100000 + Math.random() * 900000)}`,
-              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
+              access: { update: superAdminOnlyUpdate },
             },
           ],
         },
@@ -194,7 +251,17 @@ export const Tenants: CollectionConfig = {
             { name: 'stickyHeader', type: 'checkbox', defaultValue: true, label: 'Sticky Header Navbar' },
             { name: 'footerAboutText', type: 'textarea', label: 'Footer Short About Text' },
             { name: 'supportPhone', type: 'text', label: 'Support Phone' },
-            { name: 'supportEmail', type: 'email', label: 'Support Email' },
+            {
+              name: 'supportEmail',
+              type: 'text',
+              label: 'Support Email (Optional)',
+              validate: (val: any) => {
+                if (!val || typeof val !== 'string' || !val.trim()) return true;
+                return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())
+                  ? true
+                  : 'সঠিক ইমেইল অ্যাড্রেস লিখুন অথবা ফাঁকা রাখুন।';
+              },
+            },
             { name: 'address', type: 'text', label: 'Store Address' },
             { name: 'copyrightText', type: 'text', label: 'Footer Copyright Text' },
             { name: 'facebookUrl', type: 'text', label: 'Facebook Page URL' },
@@ -204,19 +271,14 @@ export const Tenants: CollectionConfig = {
             { name: 'customCss', type: 'textarea', label: 'Custom CSS Styles' },
             { name: 'customScripts', type: 'textarea', label: 'Custom Header Scripts' },
             { name: 'metaPixelId', type: 'text', label: 'Meta (Facebook) Pixel ID' },
-            {
-              name: 'facebookCapiToken',
-              type: 'text',
-              label: 'Facebook Conversion API (CAPI) Token',
-              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
-            },
+            { name: 'facebookCapiToken', type: 'text', label: 'Facebook Conversion API (CAPI) Token' },
             { name: 'gtmContainerId', type: 'text', label: 'Google Tag Manager Container ID' },
             { name: 'ga4MeasurementId', type: 'text', label: 'Google Analytics 4 Measurement ID' },
             {
               name: 'apiTokens',
               type: 'json',
               label: 'API Secret Tokens',
-              access: { read: superAdminOnlyRead, update: superAdminOnlyUpdate },
+              access: { update: superAdminOnlyUpdate },
             },
             { name: 'headerLinks', type: 'json', label: 'Header Navigation Links' },
           ],
@@ -224,6 +286,13 @@ export const Tenants: CollectionConfig = {
         {
           label: 'Plan & Quotas',
           fields: [
+            {
+              name: 'planRef',
+              type: 'relationship',
+              relationTo: 'plans',
+              label: 'Dynamic Subscription Plan',
+              access: { update: superAdminOnlyUpdate },
+            },
             {
               name: 'planType',
               type: 'select',
@@ -247,6 +316,29 @@ export const Tenants: CollectionConfig = {
                 { name: 'storageLimitMB', type: 'number', defaultValue: 250 },
                 { name: 'allowCustomDomain', type: 'checkbox', defaultValue: false },
                 { name: 'allowPremiumTemplates', type: 'checkbox', defaultValue: false },
+              ],
+            },
+            {
+              name: 'manualAccessUntil',
+              type: 'date',
+              label: 'Manual Access Override Until (Without Plan)',
+              access: { update: superAdminOnlyUpdate },
+            },
+            {
+              type: 'row',
+              fields: [
+                {
+                  name: 'customBillingAmount',
+                  type: 'number',
+                  label: 'Custom Billing Amount (BDT)',
+                  access: { update: superAdminOnlyUpdate },
+                },
+                {
+                  name: 'customBillingNote',
+                  type: 'text',
+                  label: 'Custom Billing Note',
+                  access: { update: superAdminOnlyUpdate },
+                },
               ],
             },
           ],

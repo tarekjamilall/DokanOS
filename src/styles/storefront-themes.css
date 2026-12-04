@@ -1,0 +1,251 @@
+/* src/styles/storefront-themes.css */
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  /* THEME 01 TOKENS: Lifestyle, Apparel & Footwear (Indigo-Violet Aura) */
+  --brand: #4f46e5;
+  --brand-dark: #1e1b4b;
+  --brand-accent: #9333ea;
+  --brand-soft: #eef2ff;
+  --brand-border: #c7d2fe;
+  --btn-grad: linear-gradient(135deg, #2563eb 0%, #6d28d9 55%, #9333ea 100%);
+  --btn-shadow: rgba(109, 40, 217, 0.26);
+  --glass-dark-bg: linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(30, 27, 75, 0.94) 100%);
+  --aura-bg:
+    radial-gradient(at 12% 8%, rgba(238, 174, 202, 0.42) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(148, 187, 233, 0.48) 0px, transparent 50%),
+    radial-gradient(at 50% 48%, rgba(199, 210, 254, 0.30) 0px, transparent 55%),
+    radial-gradient(at 85% 85%, rgba(251, 207, 232, 0.35) 0px, transparent 50%);
+  --bg: #f8fafc;
+  --text: #0f172a;
+  --muted: #475569;
+  --radius: 18px;
+}
+
+/* TEMPLATE 02 TOKENS: Traditional Panjabi & Festive Attire (Royal Ruby-Crimson & Gold) */
+[data-theme="template-02"] {
+  --brand: #be123c;
+  --brand-dark: #4c0519;
+  --brand-accent: #d97706;
+  --brand-soft: #fff1f2;
+  --brand-border: #fecdd3;
+  --btn-grad: linear-gradient(135deg, #be123c 0%, #e11d48 52%, #d97706 100%);
+  --btn-shadow: rgba(225, 29, 72, 0.28);
+  --glass-dark-bg: linear-gradient(135deg, #4c0519 0%, #881337 55%, #9f1239 100%);
+  --aura-bg:
+    radial-gradient(at 10% 8%, rgba(254, 205, 211, 0.52) 0px, transparent 48%),
+    radial-gradient(at 90% 10%, rgba(253, 230, 138, 0.52) 0px, transparent 50%),
+    radial-gradient(at 50% 48%, rgba(255, 241, 242, 0.45) 0px, transparent 55%),
+    radial-gradient(at 85% 88%, rgba(254, 243, 199, 0.45) 0px, transparent 50%);
+}
+
+/* TEMPLATE 03 TOKENS: Women's Boutique, Saree & Modest Wear (Plum-Berry & Pearl Blush) */
+[data-theme="template-03"] {
+  --brand: #86198f;
+  --brand-dark: #4a044e;
+  --brand-accent: #db2777;
+  --brand-soft: #fdf4ff;
+  --brand-border: #f5d0fe;
+  --btn-grad: linear-gradient(135deg, #86198f 0%, #be185d 55%, #db2777 100%);
+  --btn-shadow: rgba(190, 24, 93, 0.26);
+  --glass-dark-bg: linear-gradient(135deg, #4a044e 0%, #701a75 55%, #831843 100%);
+  --aura-bg:
+    radial-gradient(at 12% 8%, rgba(245, 208, 254, 0.48) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(251, 207, 232, 0.48) 0px, transparent 50%),
+    radial-gradient(at 50% 50%, rgba(253, 244, 255, 0.42) 0px, transparent 55%),
+    radial-gradient(at 85% 88%, rgba(254, 205, 211, 0.38) 0px, transparent 50%);
+}
+
+/* TEMPLATE 04 TOKENS: Aura Gild — Champagne Gold & Espresso Luxury */
+[data-theme="template-04"] {
+  --brand: #9a6b26;
+  --brand-dark: #23120b;
+  --brand-accent: #c59b48;
+  --brand-soft: #fbf7f0;
+  --brand-border: #e6d5b8;
+  --btn-grad: linear-gradient(135deg, #8c6223 0%, #b8893b 52%, #cfa656 100%);
+  --btn-shadow: rgba(154, 107, 38, 0.28);
+  --glass-dark-bg: linear-gradient(135deg, #1c0e08 0%, #2d1810 55%, #3d2216 100%);
+  --aura-bg:
+    radial-gradient(at 15% 5%, rgba(235, 217, 185, 0.45) 0px, transparent 50%),
+    radial-gradient(at 85% 10%, rgba(245, 232, 208, 0.50) 0px, transparent 50%),
+    linear-gradient(180deg, #faf6ef 0%, #f7f1e6 100%);
+}
+
+/* TEMPLATE 05 TOKENS: Veloura Care — Skincare, Attar & Grooming */
+[data-theme="template-05"] {
+  --brand: #4c1d95;
+  --brand-dark: #281046;
+  --brand-accent: #7c3aed;
+  --brand-soft: #f4f0fa;
+  --brand-border: #ddd6fe;
+  --btn-grad: linear-gradient(135deg, #3b1764 0%, #582493 60%, #6d28d9 100%);
+  --btn-shadow: rgba(59, 23, 100, 0.36);
+  --glass-dark-bg: linear-gradient(135deg, #210d3a 0%, #3b1764 55%, #582493 100%);
+  --aura-bg:
+    radial-gradient(at 15% 8%, rgba(233, 213, 255, 0.45) 0px, transparent 50%),
+    radial-gradient(at 85% 12%, rgba(221, 214, 254, 0.45) 0px, transparent 50%),
+    linear-gradient(180deg, #f8f6fc 0%, #f4f0fa 100%);
+}
+
+/* Semantic & Shared Classes */
+.font-editorial-serif {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.aura-canvas {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  background-color: #f8fafc;
+  background-image: var(--aura-bg);
+  color: var(--text);
+}
+
+.text-brand { color: var(--brand) !important; }
+.text-brand-dark { color: var(--brand-dark) !important; }
+.bg-brand-soft { background-color: var(--brand-soft) !important; }
+.border-brand { border-color: var(--brand-border) !important; }
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.04);
+}
+
+.glass-dark {
+  background: var(--glass-dark-bg);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.btn-grad-buy {
+  background: var(--btn-grad);
+  box-shadow: 0 4px 14px var(--btn-shadow);
+  transition: all 0.2s ease;
+}
+
+.btn-grad-buy:hover {
+  opacity: 0.94;
+  transform: translateY(-1px);
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(79, 70, 229, 0.13) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.bg-royal-dot-grid {
+  background-image: radial-gradient(rgba(251, 191, 36, 0.24) 1.2px, transparent 1.2px);
+  background-size: 20px 20px;
+}
+
+.bg-crimson-dot-grid {
+  background-image: radial-gradient(rgba(190, 18, 60, 0.14) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@keyframes gentlePromptBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.animate-prompt-jump {
+  animation: gentlePromptBounce 0.8s ease-in-out infinite;
+}
+
+/* T04 Specific Styles */
+.t4-hero-canvas {
+  /* background-image: url('[suspicious link removed]'); */
+  background-size: cover;
+  background-position: center;
+}
+
+.t4-espresso-strip {
+  background-color: #23120b;
+  border-top: 3px solid #b8893b;
+  border-bottom: 3px solid #b8893b;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 190, 0.25), inset 0 -1px 0 rgba(255, 235, 190, 0.25);
+}
+
+/* T05 Specific Styles */
+.t5-hero-banner {
+  background-color: #3b1764;
+  /* background-image: url('[suspicious link removed]'); */
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: cover;
+  background-position: bottom center;
+  background-repeat: no-repeat;
+}
+
+@media (min-width: 768px) {
+  .t5-hero-banner {
+    background-color: #ede7f6;
+    /* background-image: url('[suspicious link removed]'); */
+    background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+    background-size: cover;
+    background-position: right center;
+  }
+}
+
+.t5-dot-pattern {
+  background-image: radial-gradient(rgba(233, 213, 255, 0.34) 1.5px, transparent 1.5px);
+  background-size: 14px 14px;
+}
+
+/* ===================================================================== */
+/* DEVICE SIMULATION RULES (.sim-mobile 390px & .sim-tablet 768px)       */
+/* ===================================================================== */
+.sim-mobile #desktop-nav-links,
+.sim-mobile .hide-on-mobile { display: none !important; }
+.sim-mobile #mobile-menu-btn,
+.sim-mobile #app-bottom-nav { display: flex !important; }
+
+.sim-mobile .sec-pad { padding-left: 14px !important; padding-right: 14px !important; }
+.sim-mobile .sec-stack { gap: 1.5rem !important; padding-bottom: 1.75rem !important; }
+.sim-mobile .hero-box { padding: 16px !important; gap: 14px !important; }
+.sim-mobile .hero-title { font-size: 1.65rem !important; line-height: 1.2 !important; }
+.sim-mobile .sec-title { font-size: 1.25rem !important; }
+.sim-mobile .grid-split { grid-template-columns: minmax(0, 1fr) !important; }
+.sim-mobile .hero-media-col { order: 1 !important; }
+.sim-mobile .hero-copy-col { order: 2 !important; text-align: center !important; align-items: center !important; }
+.sim-mobile .grid-products { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+.sim-mobile .grid-trust { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px !important; padding: 14px !important; }
+
+.sim-tablet #desktop-nav-links { display: none !important; }
+.sim-tablet #mobile-menu-btn { display: flex !important; }
+.sim-tablet #app-bottom-nav { display: none !important; }
+.sim-tablet .sec-pad { padding-left: 20px !important; padding-right: 20px !important; }
+.sim-tablet .grid-split { grid-template-columns: 1fr !important; }
+.sim-tablet .hero-media-col { order: 1 !important; }
+.sim-tablet .hero-copy-col { order: 2 !important; text-align: center !important; align-items: center !important; }
+.sim-tablet .grid-products { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px !important; }
+.sim-tablet .grid-trust { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px !important; }
+
+.sim-mobile .t4-hero-canvas {
+  /* background-image: url('[suspicious link removed]') !important; */
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  aspect-ratio: 9 / 16 !important;
+  max-height: 680px !important;
+}
+
+.sim-mobile .t5-hero-banner {
+  background-color: #3b1764 !important;
+  /* background-image: url('[suspicious link removed]') !important; */
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-position: bottom center !important;
+}
+
+.sim-mobile .t5-hero-inner {
+  padding-top: 24px !important;
+  padding-bottom: 265px !important;
+  text-align: center !important;
+  align-items: center !important;
+}
+
+.sim-mobile .t5-hero-title { color: #ffffff !important; font-size: 28px !important; }
+.sim-mobile .t5-hero-sub { color: #f3e8ff !important; }
+.sim-mobile .t5-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+.sim-tablet .t5-cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }

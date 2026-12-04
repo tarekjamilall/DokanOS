@@ -1,6 +1,7 @@
 // src/app/(frontend)/layout.tsx
 import React from 'react';
 import '../globals.css'; // 👈 গ্লোবাল সিএসএস ইম্পোর্ট
+import '@/styles/storefront-themes.css'; // 🎨 T01–T05 স্টোরফ্রন্ট থিম টোকেন ও ক্লাস
 
 export const metadata = {
   title: 'E-Commerce SaaS',

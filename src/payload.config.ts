@@ -14,6 +14,8 @@ import { Categories } from './collections/Categories';
 import { Pages } from './collections/Pages';
 import { Coupons } from './collections/Coupons';
 import { Media } from './collections/Media';
+import { Plans } from './collections/Plans';
+import { PlatformDomains } from './collections/PlatformDomains';
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -34,6 +36,8 @@ export default buildConfig({
     Pages,
     Media,
     Coupons,
+    Plans,
+    PlatformDomains,
   ],
   plugins: [
     // ☁️ Cloudflare R2 S3-Compatible Cloud Storage Engine

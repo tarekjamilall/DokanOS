@@ -1,7 +1,7 @@
 // src/app/(frontend)/ctrl-hq-99/stores/new/page.tsx
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -10,13 +10,17 @@ import {
   Store,
   ShieldCheck,
   Palette,
-  Layers,
-  ExternalLink,
   Globe,
+  Eye,
+  X,
+  Sparkles,
 } from 'lucide-react';
 import { provisionNewTenantStore } from '@/app/actions/store-provision';
-import { THEME_REGISTRY, SectionBlock } from '@/data/templates/theme-registry';
-import { getPlatformRootDomains } from '@/lib/tenant/domains';
+import {
+  getPlatformDomainsAction,
+  getSubscriptionPlansAction,
+} from '@/app/actions/platform-admin-actions';
+import { THEME_REGISTRY } from '@/data/templates/theme-registry';
 
 const MAIN_THEMES = ['template-01', 'template-02', 'template-03', 'template-04', 'template-05']
   .map((id) => THEME_REGISTRY[id])
@@ -24,27 +28,55 @@ const MAIN_THEMES = ['template-01', 'template-02', 'template-03', 'template-04',
 
 export default function NewStoreWizardPage() {
   const router = useRouter();
-  const rootDomains = useMemo(() => getPlatformRootDomains(), []);
 
   const [step, setStep] = useState<number>(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [rootDomains, setRootDomains] = useState<string[]>([]);
+  const [plans, setPlans] = useState<any[]>([]);
+  const [previewThemeId, setPreviewThemeId] = useState<string | null>(null);
+
   const [formData, setFormData] = useState({
     name: '',
     slug: '',
-    rootDomain: rootDomains[0] || 'primewv.com',
+    rootDomain: '',
     customDomain: '',
     ownerName: '',
     ownerEmail: '',
     ownerPhone: '',
     planId: 'business' as 'starter' | 'business' | 'enterprise',
+    planRef: '',
     selectedThemeId: 'template-01',
   });
 
-  const [customBlocks, setCustomBlocks] = useState<SectionBlock[]>(
-    THEME_REGISTRY['template-01'].pages.home
-  );
+  useEffect(() => {
+    async function loadOptions() {
+      try {
+        const [domainDocs, planDocs] = await Promise.all([
+          getPlatformDomainsAction(),
+          getSubscriptionPlansAction(),
+        ]);
+
+        const activeDomains = domainDocs
+          .filter((d: any) => d.isActive !== false)
+          .map((d: any) => String(d.domain));
+
+        setRootDomains(activeDomains);
+        if (activeDomains.length > 0) {
+          setFormData((prev) => ({ ...prev, rootDomain: activeDomains[0] }));
+        }
+
+        setPlans(planDocs);
+        if (planDocs.length > 0 && planDocs[0]?.id) {
+          setFormData((prev) => ({ ...prev, planRef: String(planDocs[0].id) }));
+        }
+      } catch (e) {
+        console.error('Error loading domains/plans:', e);
+      }
+    }
+    loadOptions();
+  }, []);
 
   const handleNameChange = (val: string) => {
     const generatedSlug = val
@@ -61,24 +93,6 @@ export default function NewStoreWizardPage() {
     }));
   };
 
-  const handleSelectTheme = (themeId: string) => {
-    const theme = THEME_REGISTRY[themeId];
-    setFormData((prev) => ({ ...prev, selectedThemeId: themeId }));
-    if (theme) {
-      setCustomBlocks(JSON.parse(JSON.stringify(theme.pages.home)));
-    }
-  };
-
-  const toggleBlockStatus = (blockId: string) => {
-    setCustomBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId
-          ? { ...b, status: b.status === 'active' ? 'inactive' : 'active' }
-          : b
-      )
-    );
-  };
-
   const handleSubmit = async () => {
     if (!formData.name || !formData.slug || !formData.ownerEmail) {
       setErrorMsg('দয়া করে স্টোরের নাম, স্লাগ এবং ওনার ইমেইল পূরণ করুন।');
@@ -91,7 +105,7 @@ export default function NewStoreWizardPage() {
     try {
       const res = await provisionNewTenantStore({
         ...formData,
-        customBlocks,
+        rootDomain: formData.rootDomain || 'localhost',
       });
       if (res.success) {
         router.push(`/ctrl-hq-99/builder/${res.tenantId}`);
@@ -104,12 +118,16 @@ export default function NewStoreWizardPage() {
 
   const previewHost = formData.customDomain.trim()
     ? formData.customDomain.trim().toLowerCase()
-    : `${formData.slug || 'store'}.${formData.rootDomain}`;
+    : `${formData.slug || 'store'}.${formData.rootDomain || 'yourdomain.com'}`;
+
+  const previewTheme = previewThemeId ? THEME_REGISTRY[previewThemeId] : null;
+  const previewHero = previewTheme?.pages.home?.[0];
+  const previewHeroImg = previewHero?.settings?.slides?.[0]?.desktop_img;
 
   return (
-    <div className="min-h-screen bg-[#f7f6f9] text-[#282433] flex flex-col font-sans">
-      {/* টপ হেডার */}
-      <header className="h-16 bg-white border-b border-[#ece9f0] px-6 md:px-8 flex items-center justify-between sticky top-0 z-30">
+    <div className="min-h-screen w-full bg-[#f7f6f9] text-[#282433] flex flex-col font-sans">
+      {/* ফুল-উইডথ টপ হেডার */}
+      <header className="h-16 bg-white border-b border-[#ece9f0] px-6 md:px-10 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-4">
           <Link
             href="/ctrl-hq-99"
@@ -118,47 +136,51 @@ export default function NewStoreWizardPage() {
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-sm font-extrabold text-[#42216b]">নতুন স্টোর প্রভিশনিং উইজার্ড</h1>
-            <p className="text-[11px] text-[#898493]">ডাইনামিক ডোমেইন, থিম টেমপ্লেট ও হোমপেজ সেকশন সেটআপ</p>
+            <h1 className="text-sm font-extrabold text-[#42216b]">
+              নতুন স্টোর তৈরি করুন (Full-Page Setup)
+            </h1>
+            <p className="text-[11px] text-[#898493]">
+              ডোমেইন, সাবস্ক্রিপশন ও থিম প্রিভিউ দেখে সরাসরি এডিটরে প্রবেশ করুন
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-mono font-bold text-[#42216b] bg-[#f0ecf6] px-3 py-1 rounded-xl">
-            ধাপ {step} / ৪
-          </span>
-        </div>
+        <span className="text-xs font-mono font-bold text-[#42216b] bg-[#f0ecf6] px-3.5 py-1.5 rounded-xl">
+          ধাপ {step} / ৩
+        </span>
       </header>
 
-      {/* স্টেপ ইন্ডিকেটর */}
-      <div className="max-w-4xl w-full mx-auto px-6 pt-6">
-        <div className="grid grid-cols-4 gap-2">
+      {/* ফুল-উইডথ স্টেপ বার */}
+      <div className="w-full px-6 md:px-10 pt-6">
+        <div className="grid grid-cols-3 gap-3">
           {[
-            { num: 1, label: 'স্টোর ও ডোমেইন' },
-            { num: 2, label: 'ওনার ও প্ল্যান' },
-            { num: 3, label: 'থিম টেমপ্লেট' },
-            { num: 4, label: 'সেকশন ও তৈরি' },
+            { num: 1, label: '১. স্টোর ও ডোমেইন' },
+            { num: 2, label: '২. ওনার ও সাবস্ক্রিপশন প্ল্যান' },
+            { num: 3, label: '৩. থিম প্রিভিউ ও ইনস্টল' },
           ].map((s) => (
-            <div
+            <button
               key={s.num}
-              className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-2 ${step === s.num
-                  ? 'bg-[#42216b] text-[#b8e637] border-[#42216b]'
+              type="button"
+              onClick={() => setStep(s.num)}
+              className={`px-4 py-3 rounded-2xl border text-xs font-extrabold flex items-center gap-2.5 cursor-pointer transition ${
+                step === s.num
+                  ? 'bg-[#42216b] text-[#b8e637] border-[#42216b] shadow-xs'
                   : step > s.num
                     ? 'bg-[#169b62]/10 text-[#169b62] border-[#169b62]/30'
                     : 'bg-white text-[#898493] border-[#ece9f0]'
-                }`}
+              }`}
             >
-              <span className="w-5 h-5 rounded-full bg-black/10 flex items-center justify-center text-[10px]">
+              <span className="w-6 h-6 rounded-full bg-black/10 flex items-center justify-center text-[11px]">
                 {step > s.num ? '✓' : s.num}
               </span>
               <span className="truncate">{s.label}</span>
-            </div>
+            </button>
           ))}
         </div>
       </div>
 
-      {/* মূল কন্টেন্ট */}
-      <main className="flex-1 max-w-4xl w-full mx-auto p-6 md:p-8">
+      {/* ফুল-পেজ মূল কন্টেন্ট */}
+      <main className="flex-1 w-full px-6 md:px-10 py-6">
         {errorMsg && (
           <div className="mb-6 p-4 rounded-2xl bg-[#d84a56]/10 border border-[#d84a56]/30 text-xs font-bold text-[#d84a56]">
             {errorMsg}
@@ -167,19 +189,24 @@ export default function NewStoreWizardPage() {
 
         {/* ধাপ ১: স্টোর ও ডাইনামিক ডোমেইন */}
         {step === 1 && (
-          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-8 space-y-6">
-            <div className="border-b border-[#ece9f0] pb-4">
-              <h2 className="text-base font-extrabold text-[#42216b] flex items-center gap-2">
-                <Store className="w-5 h-5 text-[#42216b]" />
-                <span>স্টোরের প্রাথমিক তথ্য ও ডাইনামিক ডোমেইন</span>
-              </h2>
-              <p className="text-xs text-[#898493] mt-0.5">
-                যেকোনো প্ল্যাটফর্ম ডোমেইনের সাবডোমেইন অথবা কাস্টম ডোমেইন যুক্ত করুন
-              </p>
+          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-10 space-y-6">
+            <div className="border-b border-[#ece9f0] pb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#42216b] flex items-center gap-2">
+                  <Store className="w-5 h-5" />
+                  <span>স্টোরের প্রাথমিক তথ্য ও ডোমেইন</span>
+                </h2>
+                <p className="text-xs text-[#898493] mt-0.5">
+                  কাস্টমার সাবডোমেইন বা ঐচ্ছিক কাস্টম ডোমেইন নির্ধারণ করুন
+                </p>
+              </div>
+              <Link href="/ctrl-hq-99" className="text-xs font-bold text-[#42216b] underline">
+                নতুন রুট ডোমেইন যোগ করতে Settings → Domains দেখুন
+              </Link>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="md:col-span-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
                 <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
                   দোকানের নাম (Store Name) *
                 </label>
@@ -199,7 +226,9 @@ export default function NewStoreWizardPage() {
                 <input
                   type="text"
                   value={formData.slug}
-                  onChange={(e) => setFormData({ ...formData, slug: e.target.value.toLowerCase().trim() })}
+                  onChange={(e) =>
+                    setFormData({ ...formData, slug: e.target.value.toLowerCase().trim() })
+                  }
                   placeholder="ariyan-fashion"
                   className="w-full h-11 px-4 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono font-bold outline-none focus:bg-white focus:border-[#42216b]"
                 />
@@ -207,38 +236,55 @@ export default function NewStoreWizardPage() {
 
               <div>
                 <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
-                  রুট ডোমেইন নির্বাচন *
+                  রুট ডোমেইন নির্বাচন
                 </label>
-                <select
-                  value={formData.rootDomain}
-                  onChange={(e) => setFormData({ ...formData, rootDomain: e.target.value })}
-                  className="w-full h-11 px-4 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono font-bold outline-none focus:bg-white focus:border-[#42216b]"
-                >
-                  {rootDomains.map((d) => (
-                    <option key={d} value={d}>
-                      .{d}
-                    </option>
-                  ))}
-                </select>
+                {rootDomains.length > 0 ? (
+                  <select
+                    value={formData.rootDomain}
+                    onChange={(e) => setFormData({ ...formData, rootDomain: e.target.value })}
+                    className="w-full h-11 px-4 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono font-bold outline-none focus:bg-white focus:border-[#42216b]"
+                  >
+                    {rootDomains.map((d) => (
+                      <option key={d} value={d}>
+                        .{d}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={formData.rootDomain}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        rootDomain: e.target.value.toLowerCase().trim(),
+                      })
+                    }
+                    placeholder="আপনার ডোমেইন লিখুন (যেমন: myplatform.com)"
+                    className="w-full h-11 px-4 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono font-bold outline-none focus:bg-white focus:border-[#42216b]"
+                  />
+                )}
               </div>
 
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
-                  কাস্টম ডোমেইন (ঐচ্ছিক)
+                  কাস্টম ডোমেইন (সম্পূর্ণ ঐচ্ছিক — ফাঁকা রাখতে পারেন)
                 </label>
                 <input
                   type="text"
                   value={formData.customDomain}
                   onChange={(e) => setFormData({ ...formData, customDomain: e.target.value })}
-                  placeholder="যেমন: mybrand.com"
+                  placeholder="যেমন: mybrand.com (না থাকলে ফাঁকা রাখুন)"
                   className="w-full h-11 px-4 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono font-bold outline-none focus:bg-white focus:border-[#42216b]"
                 />
               </div>
 
-              <div className="md:col-span-2 p-3.5 rounded-2xl bg-[#f0ecf6]/60 border border-[#42216b]/15 flex items-center gap-2.5 text-xs">
+              <div className="md:col-span-2 p-4 rounded-2xl bg-[#f0ecf6]/60 border border-[#42216b]/15 flex items-center gap-2.5 text-xs">
                 <Globe className="w-4 h-4 text-[#42216b]" />
                 <span className="text-[#898493]">লাইভ স্টোর লিংক হবে:</span>
-                <span className="font-mono font-extrabold text-[#42216b]">https://{previewHost}</span>
+                <span className="font-mono font-extrabold text-[#42216b]">
+                  https://{previewHost}
+                </span>
               </div>
             </div>
 
@@ -256,20 +302,24 @@ export default function NewStoreWizardPage() {
           </div>
         )}
 
-        {/* ধাপ ২: ওনার ও সাবস্ক্রিপশন প্ল্যান */}
+        {/* ধাপ ২: ওনার ও ডাইনামিক সাবস্ক্রিপশন প্ল্যান */}
         {step === 2 && (
-          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-8 space-y-6">
+          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-10 space-y-6">
             <div className="border-b border-[#ece9f0] pb-4">
               <h2 className="text-base font-extrabold text-[#42216b] flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#42216b]" />
+                <ShieldCheck className="w-5 h-5" />
                 <span>মার্চেন্ট ওনার ও সাবস্ক্রিপশন প্ল্যান</span>
               </h2>
-              <p className="text-xs text-[#898493] mt-0.5">মার্চেন্ট লগইন ইমেইল, কন্ট্যাক্ট নম্বর ও প্যাকেজ নির্ধারণ করুন</p>
+              <p className="text-xs text-[#898493] mt-0.5">
+                মার্চেন্ট লগইন ইমেইল ও সাবস্ক্রিপশন প্যাকেজ নির্বাচন করুন
+              </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
-                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">ওনার নাম</label>
+                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
+                  ওনার নাম
+                </label>
                 <input
                   type="text"
                   value={formData.ownerName}
@@ -280,7 +330,9 @@ export default function NewStoreWizardPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">ইমেইল অ্যাড্রেস *</label>
+                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
+                  ইমেইল অ্যাড্রেস *
+                </label>
                 <input
                   type="email"
                   value={formData.ownerEmail}
@@ -291,7 +343,9 @@ export default function NewStoreWizardPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">মোবাইল নম্বর</label>
+                <label className="block text-xs font-extrabold text-[#898493] uppercase mb-1.5">
+                  মোবাইল নম্বর
+                </label>
                 <input
                   type="text"
                   value={formData.ownerPhone}
@@ -303,27 +357,62 @@ export default function NewStoreWizardPage() {
             </div>
 
             <div className="pt-2">
-              <label className="block text-xs font-extrabold text-[#898493] uppercase mb-2">সাবস্ক্রিপশন টায়ার</label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {[
-                  { id: 'starter' as const, name: 'Starter', limit: '৫০ প্রোডাক্ট · ২৫০MB', price: '৳ ১,৪৯৯/মাস' },
-                  { id: 'business' as const, name: 'Business (জনপ্রিয়)', limit: '৫০০ প্রোডাক্ট · ২GB', price: '৳ ৩,৯৯৯/মাস' },
-                  { id: 'enterprise' as const, name: 'Enterprise', limit: 'আনলিমিটেড · ১০GB', price: '৳ ৭,৯৯৯/মাস' },
-                ].map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => setFormData({ ...formData, planId: p.id })}
-                    className={`p-4 rounded-2xl border-2 transition cursor-pointer ${formData.planId === p.id
-                        ? 'border-[#42216b] bg-[#f0ecf6]/40'
-                        : 'border-[#ece9f0] hover:border-[#42216b]/30'
+              <label className="block text-xs font-extrabold text-[#898493] uppercase mb-3">
+                সাবস্ক্রিপশন প্ল্যান নির্বাচন করুন
+              </label>
+
+              {plans.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {plans.map((p) => (
+                    <div
+                      key={p.id}
+                      onClick={() => setFormData({ ...formData, planRef: String(p.id) })}
+                      className={`p-5 rounded-2xl border-2 transition cursor-pointer ${
+                        formData.planRef === String(p.id)
+                          ? 'border-[#42216b] bg-[#f0ecf6]/40 ring-1 ring-[#42216b]'
+                          : 'border-[#ece9f0] hover:border-[#42216b]/30'
                       }`}
-                  >
-                    <div className="font-extrabold text-xs text-[#42216b]">{p.name}</div>
-                    <div className="text-[11px] font-bold text-[#169b62] mt-1">{p.price}</div>
-                    <div className="text-[10px] text-[#898493] font-mono mt-1">{p.limit}</div>
+                    >
+                      <div className="font-extrabold text-sm text-[#42216b]">{p.name}</div>
+                      <div className="text-xs font-bold text-[#169b62] mt-1">
+                        ৳ {Number(p.priceBDT || 0).toLocaleString()} / {p.billingCycle}
+                      </div>
+                      <div className="text-[11px] text-[#898493] font-mono mt-1.5">
+                        {p.maxProducts} প্রোডাক্ট · {p.storageLimitMB}MB
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>বিঃদ্রঃ</strong> এখনো কোনো ডাইনামিক সাবস্ক্রিপশন প্ল্যান তৈরি করা হয়নি। তাই অস্থায়ীভাবে নিচের ১টি ফলব্যাক প্ল্যান দেখানো হচ্ছে।
+                    </span>
+                    <Link href="/ctrl-hq-99" className="font-extrabold text-[#42216b] underline">
+                      Subscriptions &amp; Billing থেকে প্ল্যান তৈরি করুন →
+                    </Link>
                   </div>
-                ))}
-              </div>
+
+                  <div
+                    onClick={() => setFormData({ ...formData, planId: 'business' })}
+                    className="p-5 rounded-2xl border-2 border-[#42216b] bg-[#f0ecf6]/40 cursor-pointer max-w-md"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-sm text-[#42216b]">
+                        Default Fallback Plan
+                      </span>
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 uppercase">
+                        Fallback (প্ল্যান তৈরি নেই)
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-[#169b62] mt-1">অস্থায়ী ডিফল্ট অ্যাক্সেস</div>
+                    <div className="text-[11px] text-[#898493] font-mono mt-1">
+                      ৫০০ প্রোডাক্ট · ২GB স্টোরেজ (পরে যেকোনো প্ল্যানে পরিবর্তনযোগ্য)
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-between pt-4">
@@ -340,70 +429,102 @@ export default function NewStoreWizardPage() {
                 onClick={() => setStep(3)}
                 className="h-11 px-6 rounded-xl bg-[#42216b] hover:bg-[#5b3488] text-[#b8e637] text-xs font-extrabold flex items-center gap-2 cursor-pointer transition disabled:opacity-40"
               >
-                <span>পরবর্তী: থিম টেমপ্লেট</span>
+                <span>পরবর্তী: থিম নির্বাচন</span>
                 <Check className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
-        {/* ধাপ ৩: ৫টি থিম টেমপ্লেট (T01 - T05) বাছাই */}
+        {/* ধাপ ৩: বড় থাম্বনেইল কার্ডে থিম প্রিভিউ ও ইনস্টল */}
         {step === 3 && (
-          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-8 space-y-6">
+          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-10 space-y-6">
             <div className="border-b border-[#ece9f0] pb-4">
               <h2 className="text-base font-extrabold text-[#42216b] flex items-center gap-2">
-                <Palette className="w-5 h-5 text-[#42216b]" />
-                <span>স্টোরফ্রন্ট থিম টেমপ্লেট নির্বাচন (T01 – T05)</span>
+                <Palette className="w-5 h-5" />
+                <span>থিম টেমপ্লেট প্রিভিউ ও ইনস্টল (T01 – T05)</span>
               </h2>
               <p className="text-xs text-[#898493] mt-0.5">
-                নির্বাচিত থিম অনুযায়ী স্টোরফ্রন্ট কালার, অরা ও ডিফল্ট পেজগুলো সেট হয়ে যাবে
+                থিমের ভিজ্যুয়াল থাম্বনেইল দেখে প্রিভিউ করুন, তারপর সিলেক্ট করে স্টোর তৈরি করুন
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {MAIN_THEMES.map((t) => {
                 const isSelected = formData.selectedThemeId === t.id;
+                const heroBlock = t.pages.home?.[0];
+                const heroImg = heroBlock?.settings?.slides?.[0]?.desktop_img;
+
                 return (
                   <div
                     key={t.id}
-                    onClick={() => handleSelectTheme(t.id)}
-                    className={`p-5 rounded-2xl border-2 transition cursor-pointer flex flex-col justify-between ${isSelected
-                        ? 'border-[#42216b] bg-[#f0ecf6]/30 ring-1 ring-[#42216b]'
+                    onClick={() => setFormData({ ...formData, selectedThemeId: t.id })}
+                    className={`rounded-2xl border-2 overflow-hidden transition cursor-pointer flex flex-col justify-between bg-white ${
+                      isSelected
+                        ? 'border-[#42216b] ring-2 ring-[#42216b]/30 shadow-md'
                         : 'border-[#ece9f0] hover:border-[#42216b]/40'
-                      }`}
+                    }`}
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/10"
-                            style={{ backgroundColor: t.styles.primaryColor }}
-                          />
-                          <span className="text-xs font-extrabold text-[#42216b]">
-                            {t.code} · {t.name}
+                    {/* আসল থাম্বনেইল প্রিভিউ */}
+                    <div
+                      data-theme={t.id}
+                      className="aura-canvas p-4 border-b border-[#ece9f0] space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono font-extrabold px-2.5 py-0.5 rounded-full bg-white/90 text-brand-dark border border-brand">
+                          {t.code} · {t.category.toUpperCase()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewThemeId(t.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white/95 hover:bg-white text-[10px] font-extrabold text-[#42216b] flex items-center gap-1 shadow-xs cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>প্রিভিউ</span>
+                        </button>
+                      </div>
+
+                      <div className="glass-dark rounded-xl p-3.5 text-white grid grid-cols-12 gap-2.5 items-center">
+                        <div className="col-span-7 space-y-1.5">
+                          <div className="text-xs font-black leading-snug line-clamp-2">
+                            {heroBlock?.settings?.title || t.name}
+                          </div>
+                          <span className="btn-grad-buy inline-block px-2.5 py-1 rounded-md text-[9px] font-extrabold text-white">
+                            এখনই কিনুন
                           </span>
                         </div>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-white border border-[#ece9f0] text-[#898493]">
-                          {t.category}
-                        </span>
+                        <div className="col-span-5 h-20 rounded-lg overflow-hidden bg-black/25">
+                          {heroImg && (
+                            <img
+                              src={heroImg}
+                              alt={t.name}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
                       </div>
-                      <p className="text-xs text-[#898493] leading-relaxed">{t.description}</p>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-[#ece9f0] flex items-center justify-between text-xs">
-                      <span className="text-[#898493] font-mono text-[11px]">
-                        {t.pages.home.length} টি সেকশন ব্লক
-                      </span>
-                      <span className="font-extrabold text-[#42216b]">
-                        {isSelected ? '✓ নির্বাচিত' : 'বাছাই করুন'}
-                      </span>
+                    <div className="p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-[#42216b]">{t.name}</span>
+                        {isSelected && (
+                          <span className="text-[11px] font-extrabold text-[#169b62] flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> নির্বাচিত
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#898493] leading-relaxed">{t.description}</p>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="flex justify-between pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#ece9f0]">
               <button
                 type="button"
                 onClick={() => setStep(2)}
@@ -413,86 +534,102 @@ export default function NewStoreWizardPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setStep(4)}
-                className="h-11 px-6 rounded-xl bg-[#42216b] hover:bg-[#5b3488] text-[#b8e637] text-xs font-extrabold flex items-center gap-2 cursor-pointer transition"
-              >
-                <span>পরবর্তী: সেকশন কাস্টমাইজ</span>
-                <Check className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ধাপ ৪: সেকশন ব্লক ON/OFF ও চূড়ান্ত তৈরি */}
-        {step === 4 && (
-          <div className="bg-white rounded-3xl border border-[#ece9f0] p-6 md:p-8 space-y-6">
-            <div className="border-b border-[#ece9f0] pb-4">
-              <h2 className="text-base font-extrabold text-[#42216b] flex items-center gap-2">
-                <Layers className="w-5 h-5 text-[#42216b]" />
-                <span>হোমপেজ সেকশন নির্বাচন ও স্টোর তৈরি</span>
-              </h2>
-              <p className="text-xs text-[#898493] mt-0.5">
-                কোন সেকশনগুলো চালু থাকবে তা বেছে নিন — স্টোর তৈরির পর আলাদা এডিটর উইন্ডোতে সব টেক্সট ও ছবি বদলানো যাবে
-              </p>
-            </div>
-
-            <div className="space-y-2.5">
-              {customBlocks.map((block) => {
-                const isActive = block.status === 'active';
-                return (
-                  <div
-                    key={block.id}
-                    className="flex items-center justify-between p-4 rounded-2xl border border-[#ece9f0] bg-[#f7f6f9]/60"
-                  >
-                    <div>
-                      <div className="text-xs font-extrabold text-[#282433]">
-                        {block.title || block.type}
-                      </div>
-                      <div className="text-[11px] font-mono text-[#898493]">{block.type}</div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleBlockStatus(block.id)}
-                      className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${isActive
-                          ? 'bg-[#169b62] text-white'
-                          : 'bg-white border border-[#ece9f0] text-[#898493]'
-                        }`}
-                    >
-                      {isActive ? 'ON (চালু)' : 'OFF (বন্ধ)'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="p-4 rounded-2xl bg-[#f0ecf6]/50 border border-[#42216b]/15 text-xs space-y-1">
-              <div><strong>স্টোর:</strong> {formData.name} ({previewHost})</div>
-              <div><strong>ওনার:</strong> {formData.ownerEmail} · <strong>প্ল্যান:</strong> {formData.planId}</div>
-              <div><strong>থিম:</strong> {THEME_REGISTRY[formData.selectedThemeId]?.name}</div>
-            </div>
-
-            <div className="flex justify-between pt-4">
-              <button
-                type="button"
-                onClick={() => setStep(3)}
-                className="h-11 px-5 rounded-xl border border-[#ece9f0] text-xs font-bold text-[#898493] hover:bg-[#f7f6f9] cursor-pointer"
-              >
-                পূর্ববর্তী
-              </button>
-              <button
-                type="button"
                 disabled={loading}
                 onClick={handleSubmit}
-                className="h-11 px-6 rounded-xl bg-[#42216b] hover:bg-[#5b3488] text-[#b8e637] text-xs font-extrabold flex items-center gap-2 cursor-pointer transition disabled:opacity-50"
+                className="h-11 px-7 rounded-xl bg-[#42216b] hover:bg-[#5b3488] text-[#b8e637] text-xs font-extrabold flex items-center gap-2 cursor-pointer transition disabled:opacity-50"
               >
-                <span>{loading ? 'তৈরি হচ্ছে...' : 'স্টোর তৈরি করুন ও এডিটরে যান'}</span>
-                <ExternalLink className="w-4 h-4" />
+                <Sparkles className="w-4 h-4" />
+                <span>{loading ? 'স্টোর ইনস্টল হচ্ছে...' : 'স্টোর তৈরি ও এডিটর খুলুন'}</span>
               </button>
             </div>
           </div>
         )}
       </main>
+
+      {/* ফুল-স্ক্রিন থিম প্রিভিউ মোডাল */}
+      {previewTheme && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex flex-col">
+          <div className="h-14 bg-white border-b border-[#ece9f0] px-6 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-extrabold text-[#42216b]">
+                {previewTheme.code} · {previewTheme.name} — ফুল প্রিভিউ
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormData({ ...formData, selectedThemeId: previewTheme.id });
+                  setPreviewThemeId(null);
+                }}
+                className="h-9 px-4 rounded-xl bg-[#42216b] text-[#b8e637] text-xs font-extrabold cursor-pointer"
+              >
+                এই থিমটি সিলেক্ট করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewThemeId(null)}
+                className="w-9 h-9 rounded-xl border border-[#ece9f0] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            data-theme={previewTheme.id}
+            className="flex-1 overflow-y-auto aura-canvas p-6 md:p-10 space-y-8"
+          >
+            <div className="max-w-6xl mx-auto space-y-8">
+              <div className="glass-dark text-white rounded-3xl p-8 md:p-12 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+                <div className="md:col-span-7 space-y-4">
+                  <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-amber-200 text-xs font-bold">
+                    {previewHero?.settings?.badge_text || 'এক্সক্লুসিভ কালেকশন'}
+                  </span>
+                  <h2 className="text-3xl font-black">
+                    {previewHero?.settings?.title || previewTheme.name}
+                  </h2>
+                  <p className="text-sm text-white/80">
+                    {previewHero?.settings?.subtitle || previewTheme.description}
+                  </p>
+                  <span className="btn-grad-buy inline-block px-6 py-3 rounded-xl text-xs font-extrabold text-white">
+                    {previewHero?.settings?.button_text || 'এখনই কিনুন'}
+                  </span>
+                </div>
+                <div className="md:col-span-5 h-64 rounded-2xl overflow-hidden border border-white/20 bg-black/20">
+                  {previewHeroImg && (
+                    <img
+                      src={previewHeroImg}
+                      alt={previewTheme.name}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="glass-card rounded-3xl p-6">
+                <h3 className="text-sm font-black text-brand-dark mb-4">স্যাম্পল প্রোডাক্ট গ্রিড</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="bg-white rounded-2xl border border-brand p-3 space-y-2">
+                      <div className="h-32 rounded-xl bg-brand-soft flex items-center justify-center text-xs font-bold text-brand">
+                        Sample Product {n}
+                      </div>
+                      <div className="text-xs font-bold text-brand-dark">প্রিমিয়াম কালেকশন {n}</div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-brand">৳ ১,৪৫০</span>
+                        <span className="btn-grad-buy px-3 py-1 rounded-lg text-[10px] font-bold text-white">
+                          অর্ডার
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

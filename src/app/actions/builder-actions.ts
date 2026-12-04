@@ -8,14 +8,14 @@ import { revalidatePath } from 'next/cache';
 import { SectionBlock } from '@/data/templates/theme-registry';
 import { revalidateTenantStorefront } from '@/lib/cache/revalidate';
 
-// ১. নির্দিষ্ট টেন্যান্টের থিম ও পেজ ডাটা ফেচ করা (শুধুমাত্র সুপার অ্যাডমিন)
+// ১. নির্দিষ্ট টেন্যান্টের থিম ও পেজ ডাটা ফেচ করা
 export async function getTenantThemeConfig(tenantId: string) {
   const payload = await getPayload({ config: configPromise });
   const headersList = await headers();
   const { user } = await payload.auth({ headers: headersList });
 
-  if (!user || user.role !== 'super-admin') {
-    throw new Error('অননুমোদিত অ্যাক্সেস: শুধুমাত্র সুপার অ্যাডমিন এটি দেখতে পারবেন।');
+  if (!user) {
+    throw new Error('অননুমোদিত অ্যাক্সেস: লগইন আবশ্যক।');
   }
 
   try {
@@ -42,13 +42,14 @@ export async function getTenantThemeConfig(tenantId: string) {
   }
 }
 
-// ২. এডিটর থেকে পরিবর্তিত ব্লক, থিম আইডি ও কালার একসাথে সেভ ও পাবলিশ করা
+// ২. এডিটর থেকে পরিবর্তিত ব্লক, থিম আইডি, কালার ও পেজ কপি সেভ ও পাবলিশ করা
 export async function saveTenantThemeBlocks({
   tenantId,
   pageKey = 'home',
   blocks,
   templateId,
   styles,
+  pageCopy,
 }: {
   tenantId: string;
   pageKey?: string;
@@ -59,6 +60,7 @@ export async function saveTenantThemeBlocks({
     accentColor?: string;
     backgroundColor?: string;
   };
+  pageCopy?: Record<string, Record<string, string>>;
 }) {
   const payload = await getPayload({ config: configPromise });
   const headersList = await headers();
@@ -84,6 +86,7 @@ export async function saveTenantThemeBlocks({
       ...currentThemeConfig,
       ...(templateId ? { templateId } : {}),
       ...(styles ? { styles: { ...(currentThemeConfig.styles || {}), ...styles } } : {}),
+      ...(pageCopy ? { pageCopy: { ...(currentThemeConfig.pageCopy || {}), ...pageCopy } } : {}),
       pages: updatedPages,
     };
 
