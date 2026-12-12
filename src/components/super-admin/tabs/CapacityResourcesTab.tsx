@@ -1,276 +1,610 @@
 // src/components/super-admin/tabs/CapacityResourcesTab.tsx
 'use client';
 
-import React, { useState } from 'react';
-import { HardDrive, AlertTriangle, Cpu, Layers, Server, ShieldAlert } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  HardDrive,
+  AlertTriangle,
+  Layers,
+  Server,
+  RefreshCw,
+  Activity,
+  Cloud,
+  ArrowUpDown,
+} from 'lucide-react';
 import { getStoreDisplayDomain } from '@/lib/tenant/domains';
+import { syncAllTenantsMetricsAction } from '@/app/actions/super-admin';
 
 interface Props {
   stores: any[];
   onOpenLimitModal: (store: any) => void;
+  onStoresSynced?: (updatedStores: any[]) => void;
 }
 
-export default function CapacityResourcesTab({ stores = [], onOpenLimitModal }: Props) {
+interface R2MetricsState {
+  configured: boolean;
+  bucketName: string;
+  storageUsedBytes: number;
+  storageLimitBytes: number;
+  objectCount: number;
+  classAOps: number;
+  classALimit: number;
+  classBOps: number;
+  classBLimit: number;
+  bytesUploaded: number;
+  bytesDownloaded: number;
+  estimatedMonthlyCostUSD: number;
+  error?: string;
+}
+
+export default function CapacityResourcesTab({
+  stores = [],
+  onOpenLimitModal,
+  onStoresSynced,
+}: Props) {
   const [subTab, setSubTab] = useState<'overview' | 'quotas' | 'bandwidth'>('overview');
+  const [healthStatus, setHealthStatus] = useState<{
+    ok: boolean;
+    latencyMs: number;
+    checkedAt: string;
+  }>({ ok: true, latencyMs: 0, checkedAt: 'Checking...' });
+  const [r2Metrics, setR2Metrics] = useState<R2MetricsState | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
 
-  // ডেটাবেস থেকে প্রাপ্ত আসল কোটা ও স্টোরেজ হিসাব
+  const fetchDiagnostics = useCallback(async () => {
+    const start = performance.now();
+    const [healthRes, r2Res] = await Promise.all([
+      fetch('/api/health', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/super-admin/r2-metrics', { cache: 'no-store' }).catch(() => null),
+    ]);
+
+    if (healthRes) {
+      const data = await healthRes.json().catch(() => ({}));
+      setHealthStatus({
+        ok: healthRes.ok && data?.ok !== false,
+        latencyMs: data?.latencyMs ?? Math.round(performance.now() - start),
+        checkedAt: new Date().toLocaleTimeString(),
+      });
+    } else {
+      setHealthStatus({
+        ok: false,
+        latencyMs: Math.round(performance.now() - start),
+        checkedAt: new Date().toLocaleTimeString(),
+      });
+    }
+
+    if (r2Res && r2Res.ok) {
+      const r2Data = await r2Res.json().catch(() => null);
+      if (r2Data) setR2Metrics(r2Data);
+    }
+  }, []);
+
+  // শুধু ট্যাব ওপেন হলে ১ বার চেক (কোনো অটো-পোলিং নেই)
+  useEffect(() => {
+    fetchDiagnostics();
+  }, [fetchDiagnostics]);
+
+  const handleManualSync = async () => {
+    setIsSyncing(true);
+    try {
+      const [, syncRes] = await Promise.all([
+        fetchDiagnostics(),
+        syncAllTenantsMetricsAction(),
+      ]);
+      if (syncRes?.success && Array.isArray(syncRes.stores)) {
+        onStoresSynced?.(syncRes.stores);
+      }
+    } catch (e) {
+      console.error('Manual sync failed:', e);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const totalStorageMB = stores.reduce(
-    (acc, s) => acc + (s.metrics?.storageMB || s.storageMB || 0),
+    (acc, s) => acc + (Number(s.metrics?.storageMB ?? s.storageMB) || 0),
     0
   );
+  const totalStorageQuotaMB = stores.reduce(
+    (acc, s) => acc + Number(s.customLimits?.storageLimitMB || s.storageLimitMB || 250),
+    0
+  );
+  const storageUtilizationPct =
+    totalStorageQuotaMB > 0
+      ? Number(((totalStorageMB / totalStorageQuotaMB) * 100).toFixed(2))
+      : 0;
+
   const totalProducts = stores.reduce(
-    (acc, s) => acc + (s.metrics?.productCount || s.productCount || 0),
+    (acc, s) => acc + (Number(s.metrics?.productCount ?? s.productCount) || 0),
+    0
+  );
+  const totalOrders = stores.reduce(
+    (acc, s) => acc + (Number(s.metrics?.orderCount ?? s.orderCount) || 0),
     0
   );
 
-  // ৮৫% বা তার বেশি কোটা ব্যবহার করা ঝুঁকিপূর্ণ স্টোরসমূহ
   const nearLimitStores = stores.filter((s) => {
-    const pCount = s.metrics?.productCount || s.productCount || 0;
-    const pLimit = s.customLimits?.productLimit || s.productLimit || 500;
-    return pLimit > 0 && (pCount / pLimit) >= 0.85;
+    const pCount = Number(s.metrics?.productCount ?? s.productCount) || 0;
+    const pLimit = Number(s.customLimits?.productLimit || s.productLimit || 50);
+    const sUsed = Number(s.metrics?.storageMB ?? s.storageMB) || 0;
+    const sLimit = Number(s.customLimits?.storageLimitMB || s.storageLimitMB || 250);
+    return (pLimit > 0 && pCount / pLimit >= 0.85) || (sLimit > 0 && sUsed / sLimit >= 0.85);
   });
+
+  const formatMB = (mb: number) =>
+    mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(2)} MB`;
+
+  const formatBytes = (bytes: number) => {
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${bytes} B`;
+  };
+
+  const r2StoragePct =
+    r2Metrics && r2Metrics.storageLimitBytes > 0
+      ? Math.min(100, Number(((r2Metrics.storageUsedBytes / r2Metrics.storageLimitBytes) * 100).toFixed(2)))
+      : 0;
+  const r2ClassAPct =
+    r2Metrics && r2Metrics.classALimit > 0
+      ? Math.min(100, Number(((r2Metrics.classAOps / r2Metrics.classALimit) * 100).toFixed(2)))
+      : 0;
+  const r2ClassBPct =
+    r2Metrics && r2Metrics.classBLimit > 0
+      ? Math.min(100, Number(((r2Metrics.classBOps / r2Metrics.classBLimit) * 100).toFixed(2)))
+      : 0;
 
   return (
     <div className="space-y-6">
-      {/* শীর্ষ সাব-ট্যাব পিল ফিল্টার */}
       <div className="flex flex-wrap items-center justify-between border-b border-[#ece9f0] pb-4 gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-[#42216b]">Capacity & Resources</h2>
-          <p className="text-xs text-[#898493]">ক্লাউড স্টোরেজ, ডাটাবেস ক্যাপাসিটি এবং ক্যাটালগ কোটা থ্রেশহোল্ড ট্র্যাকার</p>
+          <p className="text-xs text-[#898493]">
+            Event-driven tenant metrics, Cloudflare R2 real bucket meter, and quota thresholds
+          </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-[#f0ecf6]/70 p-1 rounded-xl border border-[#ece9f0]">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setSubTab('overview')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              subTab === 'overview' ? 'bg-[#42216b] text-[#b8e637] shadow-xs' : 'text-[#898493] hover:text-[#282433]'
-            }`}
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            className="px-3 py-1.5 rounded-xl border border-[#ece9f0] bg-white hover:bg-[#f7f6f9] text-xs font-bold text-[#42216b] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
-            Resource Overview
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Syncing...' : `Manual Sync (${healthStatus.checkedAt})`}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('quotas')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-              subTab === 'quotas' ? 'bg-[#42216b] text-[#b8e637] shadow-xs' : 'text-[#898493] hover:text-[#282433]'
-            }`}
-          >
-            <span>Product Quotas</span>
-            {nearLimitStores.length > 0 && (
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                subTab === 'quotas' ? 'bg-[#b8e637] text-[#42216b]' : 'bg-[#d84a56] text-white'
-              }`}>
-                {nearLimitStores.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('bandwidth')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              subTab === 'bandwidth' ? 'bg-[#42216b] text-[#b8e637] shadow-xs' : 'text-[#898493] hover:text-[#282433]'
-            }`}
-          >
-            Bandwidth & Storage (MB)
-          </button>
+
+          <div className="flex items-center gap-1.5 bg-[#f0ecf6]/70 p-1 rounded-xl border border-[#ece9f0]">
+            <button
+              type="button"
+              onClick={() => setSubTab('overview')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                subTab === 'overview'
+                  ? 'bg-[#42216b] text-[#b8e637] shadow-xs'
+                  : 'text-[#898493] hover:text-[#282433]'
+              }`}
+            >
+              Resource Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('quotas')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                subTab === 'quotas'
+                  ? 'bg-[#42216b] text-[#b8e637] shadow-xs'
+                  : 'text-[#898493] hover:text-[#282433]'
+              }`}
+            >
+              <span>Product Quotas</span>
+              {nearLimitStores.length > 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                    subTab === 'quotas' ? 'bg-[#b8e637] text-[#42216b]' : 'bg-[#d84a56] text-white'
+                  }`}
+                >
+                  {nearLimitStores.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('bandwidth')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                subTab === 'bandwidth'
+                  ? 'bg-[#42216b] text-[#b8e637] shadow-xs'
+                  : 'text-[#898493] hover:text-[#282433]'
+              }`}
+            >
+              Storage Breakdown (MB)
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* ১. রিসোর্স ওভারভিউ */}
       {subTab === 'overview' && (
         <div className="space-y-6">
+          {/* Top 3 Tenant Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-[#ece9f0] shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold text-[#898493] uppercase">মোট ব্যবহৃত স্টোরেজ</span>
+                <span className="text-[11px] font-extrabold text-[#898493] uppercase">
+                  Total Tenant Media
+                </span>
                 <HardDrive className="w-4 h-4 text-[#42216b]" />
               </div>
               <div className="text-2xl font-black text-[#42216b] mt-2">
-                {(totalStorageMB / 1024).toFixed(2)} GB
+                {formatMB(totalStorageMB)}
               </div>
               <span className="text-[11px] font-bold text-[#898493] mt-1 block">
-                Cloudflare R2 / S3 মিডিয়া স্টোরেজ বাকেট
+                Allocated to Stores: {formatMB(totalStorageQuotaMB)} ({storageUtilizationPct}% used)
               </span>
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-[#ece9f0] shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold text-[#898493] uppercase">মোট লাইভ প্রোডাক্টস</span>
+                <span className="text-[11px] font-extrabold text-[#898493] uppercase">
+                  Total Live Products
+                </span>
                 <Layers className="w-4 h-4 text-[#169b62]" />
               </div>
               <div className="text-2xl font-black text-[#282433] mt-2">
-                {totalProducts.toLocaleString()} টি
+                {totalProducts.toLocaleString()}
               </div>
               <span className="text-[11px] font-bold text-[#169b62] mt-1 block">
-                সমগ্র প্ল্যাটফর্মের সংযুক্ত ক্যাটালগ
+                {totalOrders.toLocaleString()} Total Processed Orders
               </span>
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-[#ece9f0] shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold text-[#898493] uppercase">কোটা সতর্কতা থ্রেশহোল্ড</span>
+                <span className="text-[11px] font-extrabold text-[#898493] uppercase">
+                  Quota Alert Threshold
+                </span>
                 <AlertTriangle className="w-4 h-4 text-[#d84a56]" />
               </div>
               <div className="text-2xl font-black text-[#d84a56] mt-2">
-                {nearLimitStores.length} টি স্টোর
+                {nearLimitStores.length} Stores
               </div>
               <span className="text-[11px] font-bold text-[#d98b18] mt-1 block">
-                ৮৫% এর বেশি প্রোডাক্ট লিমিট অতিক্রান্ত
+                Reached 85%+ of product or storage limit
               </span>
             </div>
           </div>
 
-          {/* ক্লাস্টার ও ইনফ্রাস্ট্রাকচার স্ট্যাটাস */}
-          <div className="bg-white p-6 rounded-2xl border border-[#ece9f0] shadow-2xs space-y-4">
-            <h3 className="text-sm font-extrabold text-[#42216b]">গ্লোবাল ইনফ্রাস্ট্রাকচার ও ইঞ্জিন পারফরম্যান্স</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] flex items-center justify-between text-xs font-semibold">
-                <div className="flex items-center gap-3">
-                  <Cpu className="w-5 h-5 text-[#42216b]" />
-                  <div>
-                    <div className="font-bold text-[#282433]">Node.js Runtime & Payload Core</div>
-                    <div className="text-[11px] text-[#898493]">ডাটাবেস কানেকশন পুল: সক্রিয় (Healthy)</div>
-                  </div>
+          {/* Cloudflare R2 Real Account Bucket Meter */}
+          <div className="bg-white p-6 rounded-2xl border border-[#ece9f0] shadow-2xs space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Cloud className="w-5 h-5 text-[#42216b]" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#42216b]">
+                    Cloudflare R2 Account Bucket Meter (Monthly Free Tier)
+                  </h3>
+                  <p className="text-[11px] text-[#898493]">
+                    Bucket: <span className="font-mono font-bold">{r2Metrics?.bucketName || 'N/A'}</span> • Free Egress Bandwidth (Zero Transfer Fees)
+                  </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg bg-[#169b62]/10 text-[#169b62] font-mono text-[11px] font-bold">
-                  99.98%
-                </span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] flex items-center justify-between text-xs font-semibold">
-                <div className="flex items-center gap-3">
-                  <Server className="w-5 h-5 text-[#169b62]" />
-                  <div>
-                    <div className="font-bold text-[#282433]">Edge CDN & SSL Engine</div>
-                    <div className="text-[11px] text-[#898493]">ওয়াইল্ডকার্ড রাউটার লেটেন্সি: 18ms</div>
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-[#169b62]/10 text-[#169b62] font-mono text-[11px] font-bold">
-                  Active
+              {r2Metrics?.configured && !r2Metrics?.error && (
+                <span
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
+                    r2Metrics.estimatedMonthlyCostUSD > 0
+                      ? 'bg-[#d98b18]/15 text-[#d98b18]'
+                      : 'bg-[#169b62]/10 text-[#169b62]'
+                  }`}
+                >
+                  Est. Overage Bill: ${r2Metrics.estimatedMonthlyCostUSD.toFixed(2)} / mo
                 </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ২. প্রোডাক্ট কোটা ট্র্যাকার টেবিল */}
-      {subTab === 'quotas' && (
-        <div className="bg-white border border-[#ece9f0] rounded-2xl overflow-hidden shadow-2xs space-y-0">
-          <div className="p-4 bg-[#f0ecf6]/40 border-b border-[#ece9f0] flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs text-[#42216b] font-bold">
-              <ShieldAlert className="w-4 h-4 text-[#d98b18]" />
-              <span>উচ্চ প্রোডাক্ট লিমিট ব্যবহারকারী স্টোরসমূহ (কোটা ৮৫%+)</span>
-            </div>
-            <span className="text-[11px] text-[#898493] font-semibold">
-              মার্চেন্ট ব্লক হওয়ার পূর্বে কোটা বৃদ্ধি করুন
-            </span>
-          </div>
-
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase tracking-wider">
-                <th className="py-3.5 px-6">স্টোর নাম ও ডোমেইন</th>
-                <th className="py-3.5 px-6">প্যাকেজ</th>
-                <th className="py-3.5 px-6">প্রোডাক্ট ব্যবহার</th>
-                <th className="py-3.5 px-6">কোটা প্রগ্রেস</th>
-                <th className="py-3.5 px-6 text-right">অ্যাকশন</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ece9f0] font-semibold">
-              {nearLimitStores.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-[#898493]">
-                    কোনো স্টোর এই মুহূর্তে সতর্কবার্তা সীমায় (৮৫%+) নেই। সমস্ত স্টোর নিরাপদে চলছে।
-                  </td>
-                </tr>
-              ) : (
-                nearLimitStores.map((s) => {
-                  const pCount = s.metrics?.productCount || s.productCount || 0;
-                  const pLimit = s.customLimits?.productLimit || s.productLimit || 500;
-                  const percent = Math.min(100, Math.round((pCount / pLimit) * 100));
-                  const planName = s.plan?.name || s.plan || 'Pro';
-
-                  return (
-                    <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
-                      <td className="py-4 px-6">
-                        <div className="font-bold text-[#282433]">{s.name}</div>
-                        <div className="text-[11px] text-[#42216b] font-mono">{getStoreDisplayDomain(s)}</div>
-                      </td>
-                      <td className="py-4 px-6">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#f0ecf6] text-[#42216b]">
-                          {planName}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 font-mono">
-                        {pCount} / {pLimit} টি
-                      </td>
-                      <td className="py-4 px-6">
-                        <div className="w-36 h-2 bg-[#ece9f0] rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${percent >= 95 ? 'bg-[#d84a56]' : 'bg-[#d98b18]'}`}
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                        <span className={`text-[10px] font-mono mt-1 block font-bold ${
-                          percent >= 95 ? 'text-[#d84a56]' : 'text-[#d98b18]'
-                        }`}>
-                          {percent}% পূর্ণ
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenLimitModal(s)}
-                          className="px-3.5 py-1.5 rounded-xl bg-[#42216b] text-[#b8e637] font-extrabold text-[11px] cursor-pointer hover:bg-[#5b3488] transition shadow-2xs"
-                        >
-                          + কোটা বুস্ট
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
               )}
-            </tbody>
-          </table>
+            </div>
+
+            {!r2Metrics?.configured ? (
+              <div className="p-4 rounded-xl bg-[#f7f6f9] border border-dashed border-[#d6d0e0] text-xs text-[#898493]">
+                Add <code className="font-mono font-bold text-[#42216b]">CLOUDFLARE_API_TOKEN</code> (with Account Analytics Read permission) in your <code className="font-mono font-bold">.env</code> to display live R2 bucket storage, Class A/B operations, and bandwidth meters.
+              </div>
+            ) : r2Metrics.error ? (
+              <div className="p-4 rounded-xl bg-[#d84a56]/10 border border-[#d84a56]/20 text-xs font-semibold text-[#d84a56]">
+                Cloudflare R2 API Error: {r2Metrics.error}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Storage 10 GB Free */}
+                <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] space-y-2">
+                  <div className="flex justify-between text-[11px] font-extrabold text-[#898493]">
+                    <span>STORAGE (10 GB FREE)</span>
+                    <span className="text-[#42216b]">{r2StoragePct}%</span>
+                  </div>
+                  <div className="text-base font-black text-[#282433]">
+                    {formatBytes(r2Metrics.storageUsedBytes)}
+                  </div>
+                  <div className="w-full h-2 bg-[#ece9f0] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        r2StoragePct >= 85 ? 'bg-[#d84a56]' : 'bg-[#42216b]'
+                      }`}
+                      style={{ width: `${r2StoragePct}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] text-[#898493] font-semibold">
+                    {formatBytes(Math.max(0, r2Metrics.storageLimitBytes - r2Metrics.storageUsedBytes))} remaining • {r2Metrics.objectCount.toLocaleString()} objects
+                  </div>
+                </div>
+
+                {/* 2. Class A Operations 1M Free */}
+                <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] space-y-2">
+                  <div className="flex justify-between text-[11px] font-extrabold text-[#898493]">
+                    <span>CLASS A OPS (1M FREE)</span>
+                    <span className="text-[#42216b]">{r2ClassAPct}%</span>
+                  </div>
+                  <div className="text-base font-black text-[#282433]">
+                    {r2Metrics.classAOps.toLocaleString()}
+                  </div>
+                  <div className="w-full h-2 bg-[#ece9f0] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        r2ClassAPct >= 85 ? 'bg-[#d84a56]' : 'bg-[#169b62]'
+                      }`}
+                      style={{ width: `${r2ClassAPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] text-[#898493] font-semibold">
+                    Uploads / Lists ($4.50/M after 1M)
+                  </div>
+                </div>
+
+                {/* 3. Class B Operations 10M Free */}
+                <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] space-y-2">
+                  <div className="flex justify-between text-[11px] font-extrabold text-[#898493]">
+                    <span>CLASS B OPS (10M FREE)</span>
+                    <span className="text-[#42216b]">{r2ClassBPct}%</span>
+                  </div>
+                  <div className="text-base font-black text-[#282433]">
+                    {r2Metrics.classBOps.toLocaleString()}
+                  </div>
+                  <div className="w-full h-2 bg-[#ece9f0] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        r2ClassBPct >= 85 ? 'bg-[#d84a56]' : 'bg-[#169b62]'
+                      }`}
+                      style={{ width: `${r2ClassBPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] text-[#898493] font-semibold">
+                    Reads / Image Views ($0.36/M after 10M)
+                  </div>
+                </div>
+
+                {/* 4. Bandwidth (Free Egress) */}
+                <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] space-y-2">
+                  <div className="flex justify-between items-center text-[11px] font-extrabold text-[#898493]">
+                    <span>BANDWIDTH (EGRESS FREE)</span>
+                    <ArrowUpDown className="w-3.5 h-3.5 text-[#169b62]" />
+                  </div>
+                  <div className="text-base font-black text-[#169b62]">
+                    ↓ {formatBytes(r2Metrics.bytesDownloaded)}
+                  </div>
+                  <div className="text-xs font-bold text-[#282433]">
+                    ↑ {formatBytes(r2Metrics.bytesUploaded)} uploaded
+                  </div>
+                  <div className="text-[10px] text-[#169b62] font-bold">
+                    Unlimited Free Data Transfer Out
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Infrastructure & Runtime Health */}
+          <div className="bg-white p-6 rounded-2xl border border-[#ece9f0] shadow-2xs space-y-4">
+            <h3 className="text-sm font-extrabold text-[#42216b]">
+              Infrastructure & Runtime Health
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Server className="w-5 h-5 text-[#42216b]" />
+                  <div>
+                    <div className="text-xs font-extrabold text-[#282433]">
+                      Application & MongoDB Cluster
+                    </div>
+                    <div className="text-[11px] text-[#898493]">
+                      Last check: {healthStatus.checkedAt}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
+                    healthStatus.ok
+                      ? 'bg-[#169b62]/10 text-[#169b62]'
+                      : 'bg-[#d84a56]/10 text-[#d84a56]'
+                  }`}
+                >
+                  {healthStatus.ok ? `Healthy (${healthStatus.latencyMs}ms)` : 'Degraded'}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#f7f6f9] border border-[#ece9f0] flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Activity className="w-5 h-5 text-[#169b62]" />
+                  <div>
+                    <div className="text-xs font-extrabold text-[#282433]">
+                      Event-Driven Metrics Engine
+                    </div>
+                    <div className="text-[11px] text-[#898493]">
+                      Updates automatically on store activity (Zero background polling)
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-[#42216b]/10 text-[#42216b]">
+                  {stores.filter((s) => s.status === 'active').length} Live Tenants
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* ৩. ব্যান্ডউইথ ও স্টোরেজ টেবিল */}
-      {subTab === 'bandwidth' && (
+      {subTab === 'quotas' && (
         <div className="bg-white border border-[#ece9f0] rounded-2xl overflow-hidden shadow-2xs">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase tracking-wider">
-                <th className="py-3.5 px-6">দোকানের নাম</th>
-                <th className="py-3.5 px-6">সাবডোমেইন</th>
-                <th className="py-3.5 px-6">স্টোরেজ কোটা (MB)</th>
-                <th className="py-3.5 px-6">ব্যান্ডউইথ ক্যাপাসিটি</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ece9f0] font-semibold">
-              {stores.map((s) => {
-                const sUsed = s.metrics?.storageMB || s.storageMB || 50;
-                const sLimit = s.customLimits?.storageLimitMB || s.storageLimitMB || 2048;
-
-                return (
-                  <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
-                    <td className="py-4 px-6 font-bold text-[#282433]">{s.name}</td>
-                    <td className="py-4 px-6 font-mono text-[#42216b]">{getStoreDisplayDomain(s)}</td>
-                    <td className="py-4 px-6 font-mono">
-                      {sUsed} MB / {sLimit} MB
-                    </td>
-                    <td className="py-4 px-6">
-                      <span className="text-[11px] font-bold text-[#169b62] bg-[#169b62]/10 px-2.5 py-0.5 rounded-lg">
-                        আনলিমিটেড এজ ক্যাশিং
-                      </span>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase tracking-wider">
+                  <th className="py-3.5 px-5">Store Name</th>
+                  <th className="py-3.5 px-5">Plan</th>
+                  <th className="py-3.5 px-5">Products Used</th>
+                  <th className="py-3.5 px-5">Quota Usage</th>
+                  <th className="py-3.5 px-5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ece9f0] font-semibold">
+                {stores.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[#898493]">
+                      No stores found.
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ) : (
+                  stores.map((s) => {
+                    const pCount = Number(s.metrics?.productCount ?? s.productCount) || 0;
+                    const pLimit = Number(s.customLimits?.productLimit || s.productLimit || 50);
+                    const percent = pLimit > 0 ? Math.min(100, Math.round((pCount / pLimit) * 100)) : 0;
+                    const planName = s.planSummary || s.plan || 'Starter';
+
+                    return (
+                      <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
+                        <td className="py-3.5 px-5">
+                          <div className="font-bold text-[#282433]">{s.name}</div>
+                          <div className="text-[11px] text-[#42216b] font-mono">
+                            {getStoreDisplayDomain(s)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#f0ecf6] text-[#42216b]">
+                            {planName}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 font-mono">
+                          {pCount} / {pLimit}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <div className="w-36 h-2 bg-[#ece9f0] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                percent >= 95
+                                  ? 'bg-[#d84a56]'
+                                  : percent >= 85
+                                    ? 'bg-[#d98b18]'
+                                    : 'bg-[#169b62]'
+                              }`}
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono mt-1 block font-bold ${
+                              percent >= 95
+                                ? 'text-[#d84a56]'
+                                : percent >= 85
+                                  ? 'text-[#d98b18]'
+                                  : 'text-[#898493]'
+                            }`}
+                          >
+                            {percent}% used
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onOpenLimitModal(s)}
+                            className="px-3.5 py-1.5 rounded-xl bg-[#42216b] text-[#b8e637] font-extrabold text-[11px] cursor-pointer hover:bg-[#5b3488] transition shadow-2xs whitespace-nowrap"
+                          >
+                            + Boost Quota
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'bandwidth' && (
+        <div className="bg-white border border-[#ece9f0] rounded-2xl overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase tracking-wider">
+                  <th className="py-3.5 px-5">Store Name</th>
+                  <th className="py-3.5 px-5">Domain</th>
+                  <th className="py-3.5 px-5">Media Storage Used</th>
+                  <th className="py-3.5 px-5">Storage Utilization</th>
+                  <th className="py-3.5 px-5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ece9f0] font-semibold">
+                {stores.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[#898493]">
+                      No stores found.
+                    </td>
+                  </tr>
+                ) : (
+                  stores.map((s) => {
+                    const sUsed = Number(s.metrics?.storageMB ?? s.storageMB) || 0;
+                    const sLimit = Number(s.customLimits?.storageLimitMB || s.storageLimitMB || 250);
+                    const pct = sLimit > 0 ? Math.min(100, Math.round((sUsed / sLimit) * 100)) : 0;
+
+                    return (
+                      <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
+                        <td className="py-3.5 px-5 font-bold text-[#282433]">{s.name}</td>
+                        <td className="py-3.5 px-5 font-mono text-[#42216b]">
+                          {getStoreDisplayDomain(s)}
+                        </td>
+                        <td className="py-3.5 px-5 font-mono">
+                          {sUsed.toFixed(2)} MB / {sLimit} MB
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <div className="w-36 h-2 bg-[#ece9f0] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                pct >= 90
+                                  ? 'bg-[#d84a56]'
+                                  : pct >= 75
+                                    ? 'bg-[#d98b18]'
+                                    : 'bg-[#169b62]'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono mt-1 block font-bold ${
+                              pct >= 90 ? 'text-[#d84a56]' : 'text-[#169b62]'
+                            }`}
+                          >
+                            {pct}% Used (R2 CDN)
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onOpenLimitModal(s)}
+                            className="px-3.5 py-1.5 rounded-xl bg-[#42216b] text-[#b8e637] font-extrabold text-[11px] cursor-pointer hover:bg-[#5b3488] transition shadow-2xs whitespace-nowrap"
+                          >
+                            + Boost Storage
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

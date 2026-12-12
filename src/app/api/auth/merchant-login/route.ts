@@ -5,24 +5,36 @@ import configPromise from '@/payload.config';
 import { getTenantByDomain } from '@/lib/tenant/getTenantByDomain';
 import { checkRateLimit, getClientIp } from '@/lib/security/rateLimit';
 
+const INVALID_CREDENTIALS_MSG = 'Invalid email or password.';
+
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request.headers);
+    const ipLimit = checkRateLimit(`login-ip:${ip}`, 30, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many login attempts. Please try again in ${ipLimit.retryAfterSec} seconds.`,
+        },
+        { status: 429 }
+      );
+    }
+
     const { email, password, domain } = await request.json();
 
     if (!email || !password || !domain) {
       return NextResponse.json(
-        { error: 'ইমেইল, পাসওয়ার্ড এবং স্টোর ডোমেইন আবশ্যক।' },
+        { error: 'Email, password, and store domain are required.' },
         { status: 400 }
       );
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = String(email).trim().toLowerCase();
     const limit = checkRateLimit(`login:${ip}:${cleanEmail}`, 10, 15 * 60 * 1000);
     if (!limit.allowed) {
       return NextResponse.json(
         {
-          error: `অতিরিক্ত লগইন চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। অনুগ্রহ করে ${limit.retryAfterSec} সেকেন্ড পর আবার চেষ্টা করুন।`,
+          error: `Too many failed attempts. Please try again in ${limit.retryAfterSec} seconds.`,
         },
         { status: 429 }
       );
@@ -32,33 +44,38 @@ export async function POST(request: Request) {
     const tenant = await getTenantByDomain(payload, domain);
 
     if (!tenant) {
-      return NextResponse.json({ error: 'স্টোরটি খুঁজে পাওয়া যায়নি।' }, { status: 404 });
+      return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
     }
 
     const result = await payload.login({
       collection: 'users',
       data: {
         email: cleanEmail,
-        password,
+        password: String(password),
       },
     });
 
     const user: any = result.user;
 
-    if (user?.role !== 'super-admin') {
-      const userTenantId =
-        typeof user?.tenant === 'object' ? user.tenant?.id : user?.tenant;
-      if (!userTenantId || String(userTenantId) !== String(tenant.id)) {
-        return NextResponse.json(
-          { error: 'এই স্টোরের ড্যাশবোর্ডে প্রবেশের অনুমতি আপনার নেই।' },
-          { status: 403 }
-        );
-      }
+    // 🔒 শুধু ওই নির্দিষ্ট স্টোরের tenant-admin-কেই অনুমতি দেওয়া হবে
+    // সুপার অ্যাডমিন বা অন্য স্টোরের মার্চেন্ট হলে একই 401 জেনেরিক এরর রিটার্ন করবে (কোনো ক্লু দেবে না)
+    const userTenantId =
+      typeof user?.tenant === 'object' ? user.tenant?.id : user?.tenant;
+
+    if (
+      user?.role !== 'tenant-admin' ||
+      !userTenantId ||
+      String(userTenantId) !== String(tenant.id)
+    ) {
+      return NextResponse.json(
+        { error: INVALID_CREDENTIALS_MSG },
+        { status: 401 }
+      );
     }
 
     const response = NextResponse.json({
       success: true,
-      message: 'লগইন সফল হয়েছে!',
+      message: 'Login successful!',
     });
 
     if (result.token) {
@@ -71,10 +88,22 @@ export async function POST(request: Request) {
       });
     }
 
+    // কোনো পুরোনো ইমপারসোনেশন কুকি থাকলে তা পরিষ্কার করে দেওয়া
+    response.cookies.set('super_admin_impersonating', '', {
+      httpOnly: true,
+      path: '/',
+      maxAge: 0,
+    });
+    response.cookies.set('impersonation_token', '', {
+      httpOnly: true,
+      path: '/',
+      maxAge: 0,
+    });
+
     return response;
   } catch {
     return NextResponse.json(
-      { error: 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।' },
+      { error: INVALID_CREDENTIALS_MSG },
       { status: 401 }
     );
   }

@@ -4,7 +4,6 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   ShoppingBag,
-  Truck,
   ShieldCheck,
   CheckCircle2,
   ArrowLeft,
@@ -21,6 +20,23 @@ export type ShippingZone = {
   name: string;
   charge: number;
   deliveryTime?: string;
+};
+
+export type CheckoutPaymentMethod = {
+  id: string;
+  provider: string;
+  type: string;
+  number: string;
+  instructions: string;
+  qrCodeUrl?: string;
+  isActive: boolean;
+};
+
+type CheckoutViewProps = {
+  domain?: string;
+  storeName?: string;
+  initialShippingZones?: ShippingZone[];
+  initialPaymentMethods?: CheckoutPaymentMethod[];
 };
 
 const DEFAULT_SHIPPING_ZONES: ShippingZone[] = [
@@ -44,7 +60,57 @@ const DEFAULT_SHIPPING_ZONES: ShippingZone[] = [
   },
 ];
 
-function CheckoutContent() {
+const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] = [
+  {
+    id: 'cod',
+    provider: 'Cash on Delivery',
+    type: 'COD',
+    number: 'Cash',
+    instructions: 'পণ্য হাতে পেয়ে ডেলিভারি ম্যানের কাছে পেমেন্ট করুন।',
+    isActive: true,
+  },
+  {
+    id: 'bkash',
+    provider: 'bkash',
+    type: 'Personal',
+    number: '01712345678',
+    instructions: 'উপরের বিকাশ নম্বরে Send Money করে প্রাপ্ত TrxID নিচে লিখুন।',
+    isActive: true,
+  },
+  {
+    id: 'nagad',
+    provider: 'nagad',
+    type: 'Personal',
+    number: '01712345678',
+    instructions: 'উপরের নগদ নম্বরে Send Money করে প্রাপ্ত TrxID নিচে লিখুন।',
+    isActive: true,
+  },
+];
+
+function mapOrderPaymentMethod(method: CheckoutPaymentMethod): 'cod' | 'bkash' | 'nagad' | 'mfs' {
+  if (method.id === 'cod' || method.provider.toLowerCase().includes('cash')) return 'cod';
+  const p = method.provider.toLowerCase();
+  if (p === 'bkash') return 'bkash';
+  if (p === 'nagad') return 'nagad';
+  return 'mfs';
+}
+
+function getProviderLabel(provider: string): string {
+  const p = provider.toLowerCase();
+  if (p.includes('cash')) return 'ক্যাশ অন ডেলিভারি';
+  if (p === 'bkash') return 'bKash (বিকাশ)';
+  if (p === 'nagad') return 'Nagad (নগদ)';
+  if (p === 'rocket') return 'Rocket (রকেট)';
+  if (p === 'upay') return 'Upay (উপায়)';
+  return provider;
+}
+
+function CheckoutContent({
+  domain: propDomain,
+  storeName,
+  initialShippingZones,
+  initialPaymentMethods,
+}: CheckoutViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -54,28 +120,42 @@ function CheckoutContent() {
   const size = searchParams.get('size') || '';
   const color = searchParams.get('color') || '';
 
-  // Loaded Product & Shipping Zones State
+  const shippingZones =
+    initialShippingZones && initialShippingZones.length > 0
+      ? initialShippingZones
+      : DEFAULT_SHIPPING_ZONES;
+
+  const paymentMethods =
+    initialPaymentMethods && initialPaymentMethods.length > 0
+      ? initialPaymentMethods
+      : DEFAULT_PAYMENT_METHODS;
+
+  // Loaded Product State
   const [productData, setProductData] = useState<any | null>(null);
-  const [shippingZones, setShippingZones] = useState<ShippingZone[]>(DEFAULT_SHIPPING_ZONES);
   const [loadingProduct, setLoadingProduct] = useState<boolean>(true);
 
   // Form State
   const [customerName, setCustomerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [address, setAddress] = useState('');
-  
+
   // 🚫 NO SHIPPING OPTION AUTO-SELECTED BY DEFAULT
   const [selectedShippingZone, setSelectedShippingZone] = useState<ShippingZone | null>(null);
-  
-  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'bkash' | 'nagad'>('cod');
+
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string>(paymentMethods[0]?.id || 'cod');
   const [trxId, setTrxId] = useState('');
-  
+
   const [couponCode, setCouponCode] = useState('');
   const [discountAmount, setDiscountAmount] = useState(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<any | null>(null);
+
+  const selectedPayment =
+    paymentMethods.find((m) => m.id === selectedPaymentId) || paymentMethods[0];
+  const isCodPayment =
+    selectedPayment.id === 'cod' || selectedPayment.provider.toLowerCase().includes('cash');
 
   // Fetch product data from API
   useEffect(() => {
@@ -139,7 +219,7 @@ function CheckoutContent() {
       return;
     }
 
-    if ((paymentMethod === 'bkash' || paymentMethod === 'nagad') && !trxId.trim()) {
+    if (!isCodPayment && !trxId.trim()) {
       setErrorMessage('অনুগ্রহ করে পেমেন্টের Transaction ID (TrxID) প্রদান করুন।');
       return;
     }
@@ -148,13 +228,13 @@ function CheckoutContent() {
 
     try {
       const host = window.location.hostname;
-      const domain = host.split('.')[0] || 'store';
+      const resolvedDomain = propDomain || host.split('.')[0] || 'store';
 
       const response = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          domain,
+          domain: resolvedDomain,
           productId: productId || productData?.id || 'prod-default',
           quantity: qty,
           customerName,
@@ -162,7 +242,7 @@ function CheckoutContent() {
           deliveryAddress: address,
           shippingZone: selectedShippingZone.id,
           shippingCharge: selectedShippingZone.charge,
-          paymentMethod,
+          paymentMethod: mapOrderPaymentMethod(selectedPayment),
           transactionId: trxId,
           couponCode,
         }),
@@ -212,13 +292,14 @@ function CheckoutContent() {
             </div>
             <div className="flex justify-between">
               <span className="text-stone-500">পেমেন্ট মেথড:</span>
-              <span className="font-bold text-stone-800 uppercase">{paymentMethod}</span>
+              <span className="font-bold text-stone-800">{getProviderLabel(selectedPayment.provider)}</span>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => router.push('/')}
-            className="w-full h-11 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-black rounded-xl transition-all shadow-md"
+            className="w-full h-11 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-black rounded-xl transition-all shadow-md cursor-pointer"
           >
             হোমপেজে ফিরে যান
           </button>
@@ -230,21 +311,26 @@ function CheckoutContent() {
   return (
     <div className="min-h-screen bg-stone-50 pb-16">
       <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-        
         {/* Back Button */}
         <button
+          type="button"
           onClick={() => router.back()}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-600 hover:text-[#8A1538] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-600 hover:text-[#8A1538] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>পেছনে যান</span>
         </button>
 
-        <div className="flex items-center justify-between border-b border-stone-200/80 pb-4">
-          <h1 className="text-lg sm:text-xl font-extrabold text-stone-900 flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-[#8A1538]" />
-            <span>১-ক্লিক এক্সপ্রেস চেকআউট</span>
-          </h1>
+        <div className="flex items-center justify-between border-b border-stone-200/80 pb-4 flex-wrap gap-2">
+          <div>
+            <h1 className="text-lg sm:text-xl font-extrabold text-stone-900 flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-[#8A1538]" />
+              <span>১-ক্লিক এক্সপ্রেস চেকআউট</span>
+            </h1>
+            {storeName && (
+              <p className="text-[11px] font-bold text-stone-500 mt-0.5">{storeName}</p>
+            )}
+          </div>
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>১০০% নিরাপদ চেকআউট</span>
@@ -261,10 +347,8 @@ function CheckoutContent() {
 
         {/* 📋 Checkout Grid */}
         <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
           {/* 📝 Left Side: Form Controls (7 Cols) */}
           <div className="lg:col-span-7 space-y-5">
-            
             {/* Customer Details */}
             <div className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
               <h2 className="text-sm font-extrabold text-stone-900 flex items-center gap-2 border-b border-stone-100 pb-3">
@@ -379,10 +463,9 @@ function CheckoutContent() {
                   })}
                 </div>
               </div>
-
             </div>
 
-            {/* 💳 Payment Methods */}
+            {/* 💳 Dynamic Payment Methods */}
             <div className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
               <h2 className="text-sm font-extrabold text-stone-900 flex items-center gap-2 border-b border-stone-100 pb-3">
                 <CreditCard className="w-4 h-4 text-[#8A1538]" />
@@ -390,72 +473,76 @@ function CheckoutContent() {
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {/* COD */}
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('cod')}
-                  className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between ${
-                    paymentMethod === 'cod'
-                      ? 'border-[#8A1538] bg-rose-50/70 ring-1 ring-[#8A1538]'
-                      : 'border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold text-stone-900">ক্যাশ অন ডেলিভারি</span>
-                  <span className="text-[10px] text-stone-500 mt-1">COD</span>
-                </button>
-
-                {/* bKash */}
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('bkash')}
-                  className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between ${
-                    paymentMethod === 'bkash'
-                      ? 'border-pink-600 bg-pink-50/70 ring-1 ring-pink-600'
-                      : 'border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold text-pink-700">bKash (Send Money)</span>
-                  <span className="text-[10px] text-pink-600 font-extrabold mt-1">বিকাশ</span>
-                </button>
-
-                {/* Nagad */}
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('nagad')}
-                  className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between ${
-                    paymentMethod === 'nagad'
-                      ? 'border-orange-600 bg-orange-50/70 ring-1 ring-orange-600'
-                      : 'border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold text-orange-700">Nagad (Send Money)</span>
-                  <span className="text-[10px] text-orange-600 font-extrabold mt-1">নগদ</span>
-                </button>
+                {paymentMethods.map((method) => {
+                  const isSelected = selectedPayment.id === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setSelectedPaymentId(method.id)}
+                      className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                        isSelected
+                          ? 'border-[#8A1538] bg-rose-50/70 ring-1 ring-[#8A1538]'
+                          : 'border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <span className="text-xs font-bold text-stone-900">
+                        {getProviderLabel(method.provider)}
+                      </span>
+                      <span className="text-[10px] text-stone-500 mt-1 font-semibold">
+                        {method.type || 'Payment'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* TrxID Input for bKash / Nagad */}
-              {(paymentMethod === 'bkash' || paymentMethod === 'nagad') && (
-                <div className="p-3.5 bg-stone-50 rounded-2xl border border-stone-200 space-y-2 animate-in fade-in">
-                  <p className="text-xs text-stone-700">
-                    আমাদের {paymentMethod === 'bkash' ? 'বিকাশ' : 'নগদ'} পার্সোনাল নম্বরে (<strong>01712345678</strong>) ৳ <strong>{formatAmount(grandTotal)}</strong> সেন্ড মানি করে প্রাপ্ত TrxID দিন:
-                  </p>
+              {/* Dynamic Instructions & TrxID Input for MFS */}
+              {!isCodPayment ? (
+                <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-3 animate-in fade-in">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold text-stone-500 block">
+                        {getProviderLabel(selectedPayment.provider)} ({selectedPayment.type}) নম্বর:
+                      </span>
+                      <strong className="text-sm font-black tracking-widest text-[#8A1538] font-mono block">
+                        {selectedPayment.number}
+                      </strong>
+                      <p className="text-xs text-stone-700 leading-relaxed whitespace-pre-line">
+                        {selectedPayment.instructions ||
+                          `উপরের নম্বরে ৳ ${formatAmount(grandTotal)} সেন্ড মানি করে প্রাপ্ত TrxID নিচে দিন।`}
+                      </p>
+                    </div>
+                    {selectedPayment.qrCodeUrl && (
+                      <img
+                        src={selectedPayment.qrCodeUrl}
+                        alt="Payment QR"
+                        className="w-20 h-20 rounded-xl border border-stone-300 object-cover shrink-0 bg-white"
+                      />
+                    )}
+                  </div>
+
                   <input
                     type="text"
                     required
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
-                    placeholder="TrxID (e.g. 9J87K2L)"
+                    placeholder="Transaction ID / TrxID লিখুন (যেমন: 9J87K2L)"
                     className="w-full h-10 px-3 text-xs font-bold bg-white border border-stone-300 rounded-xl outline-none focus:border-[#8A1538] font-mono"
                   />
                 </div>
+              ) : (
+                selectedPayment.instructions && (
+                  <div className="p-3 bg-stone-50 rounded-xl border border-stone-200/70 text-xs text-stone-600">
+                    {selectedPayment.instructions}
+                  </div>
+                )
               )}
             </div>
-
           </div>
 
           {/* 🛍️ Right Side: Order Summary & Confirm Button (5 Cols) */}
           <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-6">
-            
             <div className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
               <h2 className="text-sm font-extrabold text-stone-900 border-b border-stone-100 pb-3">
                 অর্ডার বিবরণী (Order Summary)
@@ -470,7 +557,7 @@ function CheckoutContent() {
                 />
                 <div className="flex-1 min-w-0 space-y-1">
                   <h3 className="text-xs font-bold text-stone-900 line-clamp-2">
-                    {productTitle}
+                    {loadingProduct ? 'লোড হচ্ছে...' : productTitle}
                   </h3>
                   {(size || color) && (
                     <div className="text-[11px] font-semibold text-stone-500 flex items-center gap-2">
@@ -491,7 +578,7 @@ function CheckoutContent() {
                   <span>পণ্য মূল্য (Subtotal):</span>
                   <span className="font-bold text-stone-900">৳ {formatAmount(subtotal)}</span>
                 </div>
-                
+
                 <div className="flex justify-between items-center">
                   <span>ডেলিভারি চার্জ:</span>
                   {selectedShippingZone ? (
@@ -515,7 +602,7 @@ function CheckoutContent() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-12 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-black rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-rose-900/10 transition-all active:scale-98 disabled:opacity-50"
+                className="w-full h-12 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-black rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-rose-900/10 transition-all active:scale-98 disabled:opacity-50 cursor-pointer"
               >
                 {isSubmitting ? (
                   <span>অর্ডার প্রসেস হচ্ছে...</span>
@@ -533,20 +620,17 @@ function CheckoutContent() {
                 </p>
               )}
             </div>
-
           </div>
-
         </form>
-
       </div>
     </div>
   );
 }
 
-export default function CheckoutView() {
+export default function CheckoutView(props: CheckoutViewProps) {
   return (
     <Suspense fallback={<div className="p-8 text-center text-xs font-bold text-stone-500">চেকআউট পেজ লোড হচ্ছে...</div>}>
-      <CheckoutContent />
+      <CheckoutContent {...props} />
     </Suspense>
   );
 }

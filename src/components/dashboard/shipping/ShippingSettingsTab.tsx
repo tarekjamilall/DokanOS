@@ -50,6 +50,7 @@ export default function ShippingSettingsTab({
   const [zones, setZones] = useState<ShippingZone[]>(
     initialZones && initialZones.length > 0 ? initialZones : DEFAULT_SHIPPING_ZONES
   );
+  const [isLoadingZones, setIsLoadingZones] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingZone, setEditingZone] = useState<ShippingZone | null>(null);
@@ -62,6 +63,34 @@ export default function ShippingSettingsTab({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Load Shipping Zones from DB
+  useEffect(() => {
+    if (!domain || (initialZones && initialZones.length > 0)) return;
+
+    let isMounted = true;
+    const fetchZones = async () => {
+      setIsLoadingZones(true);
+      try {
+        const res = await fetch(`/api/merchant/shipping?domain=${encodeURIComponent(domain)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted && data.success && Array.isArray(data.shippingZones) && data.shippingZones.length > 0) {
+            setZones(data.shippingZones);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch shipping zones:', err);
+      } finally {
+        if (isMounted) setIsLoadingZones(false);
+      }
+    };
+
+    fetchZones();
+    return () => {
+      isMounted = false;
+    };
+  }, [domain, initialZones]);
 
   // Toast Handler
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
@@ -109,7 +138,6 @@ export default function ShippingSettingsTab({
     const numCharge = Number(charge);
 
     if (editingZone) {
-      // Edit Existing
       const updated = zones.map((z) =>
         z.id === editingZone.id
           ? { ...z, name: zoneName.trim(), charge: numCharge, deliveryTime: deliveryTime.trim(), isActive }
@@ -118,7 +146,6 @@ export default function ShippingSettingsTab({
       setZones(updated);
       showToast('শিপিং জোন আপডেট করা হয়েছে।');
     } else {
-      // Add New Zone
       const newZone: ShippingZone = {
         id: `zone-${Date.now()}`,
         name: zoneName.trim(),
@@ -163,21 +190,29 @@ export default function ShippingSettingsTab({
         body: JSON.stringify({ domain, shippingZones: zones }),
       });
 
-      if (response.ok) {
+      const data = await response.json();
+
+      if (response.ok && data.success) {
         showToast('🎉 শিপিং সেটিংস ডাটাবেসে সফলভাবে সেভ হয়েছে!');
         if (onSaveSuccess) onSaveSuccess(zones);
       } else {
-        // Fallback Success for offline/client state
-        showToast('🎉 শিপিং সেটিং লোকাল স্টেটে আপডেট হয়েছে!');
-        if (onSaveSuccess) onSaveSuccess(zones);
+        showToast(data.error || 'শিপিং সেটিংস সেভ করতে ব্যর্থ হয়েছে।', 'error');
       }
     } catch (err) {
-      showToast('🎉 শিপিং সেটিং আপডেট সম্পন্ন হয়েছে!');
-      if (onSaveSuccess) onSaveSuccess(zones);
+      showToast('নেটওয়ার্ক সমস্যা! শিপিং সেটিংস সেভ করা যায়নি।', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (isLoadingZones) {
+    return (
+      <div className="p-12 text-center text-stone-500 font-bold animate-pulse flex flex-col items-center justify-center gap-3">
+        <div className="w-8 h-8 border-4 border-[#8A1538] border-t-transparent rounded-full animate-spin"></div>
+        <span>শিপিং জোন ও ডেলিভারি চার্জ লোড হচ্ছে...</span>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -210,7 +245,7 @@ export default function ShippingSettingsTab({
         <button
           type="button"
           onClick={() => handleOpenModal()}
-          className="bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shrink-0 shadow-xs"
+          className="bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shrink-0 shadow-xs cursor-pointer"
         >
           <span>➕</span>
           <span>নতুন শিপিং জোন তৈরি করুন</span>
@@ -268,7 +303,7 @@ export default function ShippingSettingsTab({
                     <button
                       type="button"
                       onClick={() => handleToggleActive(zone.id)}
-                      className={`px-3 py-1 rounded-full text-[10px] font-extrabold transition border ${
+                      className={`px-3 py-1 rounded-full text-[10px] font-extrabold transition border cursor-pointer ${
                         zone.isActive
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                           : 'bg-stone-100 text-stone-500 border-stone-300 hover:bg-stone-200'
@@ -282,14 +317,14 @@ export default function ShippingSettingsTab({
                     <button
                       type="button"
                       onClick={() => handleOpenModal(zone)}
-                      className="px-2.5 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition"
+                      className="px-2.5 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition cursor-pointer"
                     >
                       ✏️ এডিট
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteZone(zone.id)}
-                      className="px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition"
+                      className="px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition cursor-pointer"
                     >
                       🗑️ ডিলিট
                     </button>
@@ -301,7 +336,7 @@ export default function ShippingSettingsTab({
         </div>
 
         {/* Footer Save Actions */}
-        <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between">
+        <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-4 flex-wrap">
           <p className="text-xs text-slate-500 font-medium">
             পরিবর্তনগুলো কাস্টমার স্টোরফ্রন্ট চেকআউটে সাথে সাথে কার্যকর করতে নিচের বাটনে চাপ দিন।
           </p>
@@ -309,7 +344,7 @@ export default function ShippingSettingsTab({
             type="button"
             onClick={handleSaveAllSettings}
             disabled={isSubmitting}
-            className="bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-extrabold px-6 py-2.5 rounded-xl transition flex items-center gap-2 shadow-md disabled:opacity-50"
+            className="bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-extrabold px-6 py-2.5 rounded-xl transition flex items-center gap-2 shadow-md disabled:opacity-50 cursor-pointer"
           >
             {isSubmitting ? (
               <>
@@ -335,8 +370,9 @@ export default function ShippingSettingsTab({
                 {editingZone ? '✏️ শিপিং জোন এডিট করুন' : '➕ নতুন শিপিং জোন তৈরি করুন'}
               </h3>
               <button
+                type="button"
                 onClick={handleCloseModal}
-                className="text-stone-400 hover:text-stone-700 font-bold p-1 rounded-lg"
+                className="text-stone-400 hover:text-stone-700 font-bold p-1 rounded-lg cursor-pointer"
               >
                 ✕
               </button>
@@ -404,13 +440,13 @@ export default function ShippingSettingsTab({
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-xs font-bold text-stone-600 hover:bg-stone-100 rounded-xl transition"
+                  className="px-4 py-2 text-xs font-bold text-stone-600 hover:bg-stone-100 rounded-xl transition cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-xs font-extrabold text-white bg-[#8A1538] hover:bg-rose-900 rounded-xl transition shadow-md"
+                  className="px-5 py-2.5 text-xs font-extrabold text-white bg-[#8A1538] hover:bg-rose-900 rounded-xl transition shadow-md cursor-pointer"
                 >
                   {editingZone ? 'আপডেট করুন' : 'যোগ করুন'}
                 </button>

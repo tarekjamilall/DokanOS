@@ -1,11 +1,11 @@
 // src/payload.config.ts
 import { mongooseAdapter } from '@payloadcms/db-mongodb';
 import { lexicalEditor } from '@payloadcms/richtext-lexical';
+import { nodemailerAdapter } from '@payloadcms/email-nodemailer';
 import path from 'path';
 import { buildConfig } from 'payload';
 import { fileURLToPath } from 'url';
 import { s3Storage } from '@payloadcms/storage-s3';
-
 import { Users } from './collections/Users';
 import { Tenants } from './collections/Tenants';
 import { Products } from './collections/Products';
@@ -16,6 +16,11 @@ import { Coupons } from './collections/Coupons';
 import { Media } from './collections/Media';
 import { Plans } from './collections/Plans';
 import { PlatformDomains } from './collections/PlatformDomains';
+import { Customers } from './collections/Customers';
+import { Brands } from './collections/Brands';
+import { AuditLogs } from './collections/AuditLogs';
+import { ContactMessages } from './collections/ContactMessages';
+import { GlobalSettings } from './globals/GlobalSettings';
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -38,9 +43,13 @@ export default buildConfig({
     Coupons,
     Plans,
     PlatformDomains,
+    Customers,
+    Brands,
+    AuditLogs,
+    ContactMessages,
   ],
+  globals: [GlobalSettings],
   plugins: [
-    // ☁️ Cloudflare R2 S3-Compatible Cloud Storage Engine
     s3Storage({
       collections: {
         media: true,
@@ -56,6 +65,22 @@ export default buildConfig({
       },
     }),
   ],
+  email:
+    process.env.SMTP_USER && process.env.SMTP_PASS
+      ? nodemailerAdapter({
+          defaultFromAddress: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || '',
+          defaultFromName: process.env.SMTP_FROM_NAME || 'DokanOS Support',
+          transportOptions: {
+            host: process.env.SMTP_HOST || 'smtp.gmail.com',
+            port: Number(process.env.SMTP_PORT || 465),
+            secure: Number(process.env.SMTP_PORT || 465) === 465,
+            auth: {
+              user: process.env.SMTP_USER,
+              pass: process.env.SMTP_PASS,
+            },
+          },
+        })
+      : undefined,
   editor: lexicalEditor({}),
   secret: process.env.PAYLOAD_SECRET || 'secret_key_placeholder',
   typescript: {

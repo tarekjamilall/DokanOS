@@ -23,7 +23,17 @@ export function middleware(request: NextRequest) {
   // ১. সুপার অ্যাডমিন সিক্রেট ড্যাশবোর্ড গার্ড (/ctrl-hq)
   if (url.pathname.startsWith('/ctrl-hq')) {
     const token = request.cookies.get('payload-token')?.value;
+    const isServerAction = Boolean(request.headers.get('next-action'));
+
     if (!token) {
+      if (isServerAction) {
+        return withSecurityHeaders(
+          NextResponse.json(
+            { error: 'Session expired. Please log in again.' },
+            { status: 401 }
+          )
+        );
+      }
       return withSecurityHeaders(
         new NextResponse('Page Not Found', {
           status: 404,

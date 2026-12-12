@@ -9,6 +9,7 @@ import MerchantLoginClient from './MerchantLoginClient';
 
 type Props = {
   params: Promise<{ domain: string }>;
+  searchParams: Promise<{ token?: string }>;
 };
 
 const getCachedStoreForLogin = unstable_cache(
@@ -27,8 +28,9 @@ const getCachedStoreForLogin = unstable_cache(
   { revalidate: 60 }
 );
 
-export default async function MerchantLoginPage({ params }: Props) {
+export default async function MerchantLoginPage({ params, searchParams }: Props) {
   const { domain } = await params;
+  const { token } = await searchParams;
   const store = await getCachedStoreForLogin(domain);
 
   // 🔒 ডাটাবেসে এই নামে কোনো স্টোর না থাকলে সরাসরি 404
@@ -41,6 +43,7 @@ export default async function MerchantLoginPage({ params }: Props) {
       domain={domain}
       storeName={store.name}
       brandLogo={store.brandLogo}
+      resetToken={token || ''}
     />
   );
 }

@@ -2,10 +2,21 @@
 
 export type StoreStatus = 'active' | 'trial' | 'suspended' | 'expired';
 
+export interface BillingHistoryEntry {
+  id: string;
+  date: string;
+  amount: number;
+  note: string;
+  recordedBy: string;
+}
+
 export interface StoreTenant {
   id: string;
   name: string;
   slug: string;
+  rootDomain?: string;
+  customDomain?: string;
+  domainVerified?: boolean;
   owner?: {
     name?: string;
     email?: string;
@@ -13,7 +24,11 @@ export interface StoreTenant {
   };
   ownerName?: string;
   ownerEmail?: string;
+  merchantEmail?: string;
+  contactPhone?: string;
   plan?: string | { name?: string };
+  planType?: string;
+  planSummary?: string;
   status: StoreStatus;
   theme?: string;
   productCount?: number;
@@ -25,13 +40,26 @@ export interface StoreTenant {
   category?: string;
   createdAt?: string;
   expiresAt?: string;
+  expiryDate?: string;
+  gracePeriodDays?: number;
+  paidAmount?: number;
+  dueAmount?: number;
+  billingHistory?: BillingHistoryEntry[];
   metrics?: {
     productCount?: number;
+    orderCount?: number;
     revenueBDT?: number;
+    storageMB?: number;
   };
   customLimits?: {
     productLimit?: number;
     storageLimitMB?: number;
+  };
+  subscriptionPlan?: {
+    maxProducts?: number;
+    storageLimitMB?: number;
+    allowCustomDomain?: boolean;
+    allowPremiumTemplates?: boolean;
   };
   [key: string]: any;
 }
@@ -42,4 +70,13 @@ export interface SystemNotification {
   type: 'warning' | 'danger' | 'success' | 'info';
   time: string;
   [key: string]: any;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  actorEmail: string;
+  targetLabel?: string;
+  details?: Record<string, any>;
+  createdAt: string;
 }

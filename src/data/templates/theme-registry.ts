@@ -312,13 +312,8 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
             button_link: '#new-arrivals',
             secondary_btn_text: 'Signature Series',
             secondary_btn_link: '#all-products',
-            rating_text: '4.9/5',
-            social_proof_text: '18,500+ happy customers across BD',
             hero_img:
               'https://res.cloudinary.com/dw6tdjbzb/image/upload/v1795932427/Smiling_Man_Among_Indoor_Plants_vg8twj.png',
-            card_tag: "Editor's Pick • 240 GSM",
-            card_title: 'Organic Supima Crew-Neck Tee',
-            card_price: '৳ 890',
           },
         },
         {
@@ -338,38 +333,12 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
           settings: { title: 'New Arrivals', view_all_text: 'Explore All →', mode: 'new' },
         },
         {
-          id: 't1_deal',
-          type: 'deal_spotlight',
-          variant: 'flash-combo-deal',
-          title: 'Flash Combo Offer',
-          status: 'active',
-          settings: {
-            badge_text: 'Flash Combo Offer',
-            title: 'Essential Pack: 2 Supima Tees + Leather Wallet — Save ৳450',
-            subtitle: 'Packaged in a signature gift box. Limited stock available at this bundle price.',
-            claimed_text: '84% Claimed',
-            stock_text: 'Only 7 Bundles Left!',
-            button_text: 'Claim Bundle — ৳ 2,190',
-          },
-        },
-        {
           id: 't1_all',
           type: 'product_grid',
           variant: 'aura-card-grid',
           title: 'All Products Grid',
           status: 'active',
           settings: { title: 'All Products', view_all_text: 'View All →', mode: 'all' },
-        },
-        {
-          id: 't1_reviews',
-          type: 'reviews_social',
-          variant: 'reviews-swipe',
-          title: 'Customer Reviews (Swipeable)',
-          status: 'active',
-          settings: {
-            title: 'Loved Across Bangladesh',
-            subtitle: 'Real feedback from customers who experienced our craft',
-          },
         },
         {
           id: 't1_trust',
@@ -425,9 +394,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
             secondary_btn_link: '#t2-craft-story',
             hero_img:
               'https://images.unsplash.com/photo-1617127365659-c47fa864d8bc?auto=format&fit=crop&w=900&q=85',
-            card_tag: 'Signature Festive',
-            card_title: 'Resham Collar Cotton Panjabi',
-            card_price: '৳ 1,850',
           },
         },
         {
@@ -459,17 +425,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
               'Every panjabi and attar bottle arrives in our rigid presentation box—ready to wear or gift to loved ones.',
             hero_img:
               'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=800&q=85',
-          },
-        },
-        {
-          id: 't2_reviews',
-          type: 'reviews_social',
-          variant: 'reviews-swipe',
-          title: 'Patron Reviews',
-          status: 'active',
-          settings: {
-            title: 'Words From Our Patrons',
-            subtitle: 'Trusted by thousands of families across Bangladesh',
           },
         },
         {
@@ -526,7 +481,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
               'https://images.unsplash.com/photo-1589156280159-27698a70f29e?auto=format&fit=crop&w=1000&q=85',
             card_tag: 'Modest & Festive Edition',
             card_title: 'Graceful Hijab, Abaya & Boutique',
-            card_price: 'From ৳1,450',
           },
         },
         {
@@ -544,17 +498,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
           title: 'New Boutique Drop',
           status: 'active',
           settings: { title: 'New Boutique Drop' },
-        },
-        {
-          id: 't3_reviews',
-          type: 'reviews_social',
-          variant: 'reviews-swipe',
-          title: 'Boutique Shopper Reviews',
-          status: 'active',
-          settings: {
-            title: 'Loved by Women Across BD',
-            subtitle: 'Real reviews from verified boutique shoppers',
-          },
         },
         {
           id: 't3_trust',
@@ -606,7 +549,7 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
             button_text: 'Shop the Collection',
             secondary_btn_text: 'Explore Custom Gifts',
             hero_img:
-              'https://res.cloudinary.com/dw6tdjbzb/image/upload/v1795487425/gold-hero_cab3tw.jpg',
+              '[suspicious link removed]',
           },
         },
         {
@@ -642,14 +585,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
             item4_desc: 'Velvet ribbon packaging',
           },
         },
-        {
-          id: 't4_reviews',
-          type: 'reviews_social',
-          variant: 'reviews-editorial-grid',
-          title: 'Editorial Testimonials',
-          status: 'active',
-          settings: { title: 'Testimonials' },
-        },
       ],
     },
   },
@@ -684,7 +619,7 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
             button_text: 'Shop Now',
             secondary_btn_text: 'Explore Categories',
             hero_img:
-              'https://res.cloudinary.com/dw6tdjbzb/image/upload/v1795489303/Skincare-hero_gpkmb1.jpg',
+              '[suspicious link removed]',
           },
         },
         {
@@ -739,17 +674,6 @@ export const THEME_REGISTRY: Record<string, ThemeTemplate> = {
           title: 'Best Sellers (Dual CTA)',
           status: 'active',
           settings: { title: 'Best Sellers' },
-        },
-        {
-          id: 't5_reviews',
-          type: 'reviews_social',
-          variant: 'reviews-stories',
-          title: 'Customer Stories',
-          status: 'active',
-          settings: {
-            title: 'Customer Stories',
-            subtitle: 'Rated 4.9/5 by verified beauty & attar buyers',
-          },
         },
       ],
     },
@@ -889,7 +813,15 @@ export const BLOCK_GROUPS_CATALOG: BlockGroupCatalogItem[] = [
         variant: 'flash-combo-deal',
         themeCode: 'T01',
         name: 'T01: Flash Combo Countdown',
-        defaultSettings: getThemeBlockSettings('template-01', 'flash-combo-deal'),
+        defaultSettings: {
+          badge_text: 'Flash Combo Offer',
+          title: 'Essential Pack: 2 Supima Tees + Leather Wallet — Save ৳450',
+          subtitle:
+            'Packaged in a signature gift box. Limited stock available at this bundle price.',
+          claimed_text: '84% Claimed',
+          stock_text: 'Only 7 Bundles Left!',
+          button_text: 'Claim Bundle — ৳ 2,190',
+        },
       },
     ],
   },

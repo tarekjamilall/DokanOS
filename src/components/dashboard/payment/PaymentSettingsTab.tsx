@@ -15,12 +15,28 @@ export interface PaymentMethod {
 }
 
 interface PaymentSettingsTabProps {
+  domain?: string;
   settingsData?: any;
   fetchSettings?: () => void;
   isLoading?: boolean;
 }
 
-export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoading }: PaymentSettingsTabProps) {
+const DEFAULT_COD_METHOD: PaymentMethod = {
+  id: 'cod',
+  provider: 'Cash on Delivery',
+  type: 'System Default',
+  number: 'Cash',
+  instructions: 'পণ্য হাতে পেয়ে ডেলিভারি ম্যানের কাছে পেমেন্ট করুন।',
+  isActive: true,
+  isFixed: true,
+};
+
+export default function PaymentSettingsTab({
+  domain = '',
+  settingsData,
+  fetchSettings,
+  isLoading,
+}: PaymentSettingsTabProps) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -65,54 +81,44 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
     setTimeout(() => setToast({ show: false, msg: '', type: 'success' }), 3000);
   };
 
-  // Load Settings
+  // Load Settings from Tenant API
   useEffect(() => {
     if (settingsData) {
       parseAndSetSettings(settingsData);
     } else {
       loadSettingsFromServer();
     }
-  }, [settingsData]);
+  }, [settingsData, domain]);
+
+  const ensureCodPresent = (list: PaymentMethod[]): PaymentMethod[] => {
+    const cloned = [...list];
+    const hasCod = cloned.find((m) => m.id === 'cod');
+    if (!hasCod) {
+      cloned.unshift(DEFAULT_COD_METHOD);
+    }
+    return cloned;
+  };
 
   const loadSettingsFromServer = async () => {
+    if (!domain) {
+      setMethods([DEFAULT_COD_METHOD]);
+      return;
+    }
+
     setInternalLoading(true);
     try {
-      // First check localStorage fallback
-      const localData = localStorage.getItem('app_payment_settings');
-      if (localData) {
-        setMethods(JSON.parse(localData));
-        setInternalLoading(false);
-        return;
-      }
-
-      const res = await fetch('/api/payment-settings');
+      const res = await fetch(`/api/merchant/payments?domain=${encodeURIComponent(domain)}`);
       const data = await res.json();
-      if (data.success && data.settings) {
-        parseAndSetSettings(data.settings);
+      if (res.ok && data.success && Array.isArray(data.paymentMethods)) {
+        setMethods(ensureCodPresent(data.paymentMethods));
       } else {
-        initDefaultCod();
+        setMethods([DEFAULT_COD_METHOD]);
       }
     } catch (err) {
-      initDefaultCod();
+      setMethods([DEFAULT_COD_METHOD]);
     } finally {
       setInternalLoading(false);
     }
-  };
-
-  const initDefaultCod = () => {
-    const defaultData: PaymentMethod[] = [
-      {
-        id: 'cod',
-        provider: 'Cash on Delivery',
-        type: 'System Default',
-        number: 'Cash',
-        instructions: 'পণ্য হাতে পেয়ে ডেলিভারি ম্যানের কাছে পেমেন্ট করুন।',
-        isActive: true,
-        isFixed: true,
-      },
-    ];
-    setMethods(defaultData);
-    localStorage.setItem('app_payment_settings', JSON.stringify(defaultData));
   };
 
   const parseAndSetSettings = (data: any) => {
@@ -122,26 +128,14 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
         parsedMethods = JSON.parse(data.payment_methods);
       } else if (Array.isArray(data.payment_methods)) {
         parsedMethods = data.payment_methods;
+      } else if (Array.isArray(data.paymentMethods)) {
+        parsedMethods = data.paymentMethods;
       }
     } catch (e) {
       parsedMethods = [];
     }
 
-    const hasCod = parsedMethods.find((m) => m.id === 'cod');
-    if (!hasCod) {
-      parsedMethods.unshift({
-        id: 'cod',
-        provider: 'Cash on Delivery',
-        type: 'System Default',
-        number: 'Cash',
-        instructions: 'পণ্য হাতে পেয়ে ডেলিভারি ম্যানের কাছে পেমেন্ট করুন।',
-        isActive: true,
-        isFixed: true,
-      });
-    }
-
-    setMethods(parsedMethods);
-    localStorage.setItem('app_payment_settings', JSON.stringify(parsedMethods));
+    setMethods(ensureCodPresent(parsedMethods));
   };
 
   // Auto-generate instructions for new MFS
@@ -159,7 +153,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  // Local File Upload (Cloudflare R2 Compatible Preview)
+  // Local File Upload (Preview)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -204,7 +198,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
     if (methods[index].isFixed) {
       setConfirmModal({
         isOpen: true,
-        title: 'নিরাপত্তা সর্তকতা',
+        title: 'নিরাপত্তা সতর্কতা',
         message: 'Cash on Delivery (COD) ডিলিট করা যাবে না! আপনি চাইলে এটি Inactive/Off করে রাখতে পারেন।',
         type: 'warning',
         showCancel: false,
@@ -228,7 +222,10 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
 
   const toggleActiveStatus = (index: number) => {
     const updatedMethods = [...methods];
-    updatedMethods[index].isActive = !updatedMethods[index].isActive;
+    updatedMethods[index] = {
+      ...updatedMethods[index],
+      isActive: !updatedMethods[index].isActive,
+    };
     setMethods(updatedMethods);
     saveToServer(updatedMethods, 'স্ট্যাটাস আপডেট করা হয়েছে!');
   };
@@ -262,7 +259,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
       return;
     }
 
-    let updatedMethods = [...methods];
+    const updatedMethods = [...methods];
     if (editingIndex !== null) {
       updatedMethods[editingIndex] = formData;
     } else {
@@ -274,29 +271,32 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
     saveToServer(updatedMethods, 'পেমেন্ট সেটিং সফলভাবে সেভ হয়েছে!');
   };
 
-  // Robust Save with LocalStorage Fallback & Toast Notification
+  // Save directly to Tenant DB (/api/merchant/payments)
   const saveToServer = async (currentMethods: PaymentMethod[], successMsg = 'সেটিংস সফলভাবে সেভ হয়েছে!') => {
-    setIsSubmitting(true);
-    // Always persist to localStorage for instant client test
-    localStorage.setItem('app_payment_settings', JSON.stringify(currentMethods));
+    if (!domain) {
+      showToast('ডোমেইন পাওয়া যায়নি।', 'error');
+      return;
+    }
 
+    setIsSubmitting(true);
     try {
-      const payload = { payment_methods: JSON.stringify(currentMethods) };
-      const res = await fetch('/api/payment-settings', {
+      const res = await fetch('/api/merchant/payments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ domain, paymentMethods: currentMethods }),
       });
 
       const result = await res.json();
-      if (result.success && fetchSettings) {
-        fetchSettings();
+      if (res.ok && result.success) {
+        if (fetchSettings) fetchSettings();
+        showToast(successMsg, 'success');
+      } else {
+        showToast(result.error || 'পেমেন্ট সেটিংস সেভ করতে ব্যর্থ হয়েছে।', 'error');
       }
     } catch (error) {
-      // Gracefully handles offline or mock dev environment
+      showToast('নেটওয়ার্ক সমস্যা! সেটিংস সেভ করা যায়নি।', 'error');
     } finally {
       setIsSubmitting(false);
-      showToast(successMsg, 'success');
     }
   };
 
@@ -349,7 +349,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                 <button
                   type="button"
                   onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
-                  className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-xl transition"
+                  className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-xl transition cursor-pointer"
                 >
                   বাতিল করুন
                 </button>
@@ -360,7 +360,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                   if (confirmModal.onConfirm) confirmModal.onConfirm();
                   setConfirmModal((prev) => ({ ...prev, isOpen: false }));
                 }}
-                className={`px-5 py-2.5 text-white font-bold text-xs rounded-xl shadow-md transition ${
+                className={`px-5 py-2.5 text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer ${
                   confirmModal.type === 'danger' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#8A1538] hover:bg-[#6e112d]'
                 }`}
               >
@@ -380,8 +380,9 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
           </p>
         </div>
         <button
+          type="button"
           onClick={openNewForm}
-          className="bg-[#8A1538] text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg hover:bg-[#6e112d] transition-all flex items-center gap-2 active:scale-95 shrink-0"
+          className="bg-[#8A1538] text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg hover:bg-[#6e112d] transition-all flex items-center gap-2 active:scale-95 shrink-0 cursor-pointer"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M12 4v16m8-8H4" />
@@ -417,7 +418,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                       type="button"
                       onClick={() => moveUp(idx)}
                       disabled={idx === 0}
-                      className="text-stone-400 hover:text-stone-800 disabled:opacity-20 transition-colors p-1"
+                      className="text-stone-400 hover:text-stone-800 disabled:opacity-20 transition-colors p-1 cursor-pointer"
                       title="Move Up"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -428,7 +429,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                       type="button"
                       onClick={() => moveDown(idx)}
                       disabled={idx === methods.length - 1}
-                      className="text-stone-400 hover:text-stone-800 disabled:opacity-20 transition-colors p-1"
+                      className="text-stone-400 hover:text-stone-800 disabled:opacity-20 transition-colors p-1 cursor-pointer"
                       title="Move Down"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -469,7 +470,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                       <button
                         type="button"
                         onClick={() => openEditForm(idx)}
-                        className="text-blue-600 hover:text-blue-800 text-xs font-bold bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors"
+                        className="text-blue-600 hover:text-blue-800 text-xs font-bold bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                       >
                         Edit
                       </button>
@@ -477,7 +478,7 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                         <button
                           type="button"
                           onClick={() => deleteMethod(idx)}
-                          className="text-rose-600 hover:text-rose-800 text-xs font-bold bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition-colors"
+                          className="text-rose-600 hover:text-rose-800 text-xs font-bold bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                         >
                           Delete
                         </button>
@@ -614,14 +615,14 @@ export default function PaymentSettingsTab({ settingsData, fetchSettings, isLoad
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}
-                  className="px-6 py-3 rounded-xl bg-stone-100 text-stone-700 font-bold hover:bg-stone-200 transition-all text-xs"
+                  className="px-6 py-3 rounded-xl bg-stone-100 text-stone-700 font-bold hover:bg-stone-200 transition-all text-xs cursor-pointer"
                 >
                   বাতিল করুন
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-8 py-3 rounded-xl bg-[#8A1538] text-white font-bold hover:bg-[#6e112d] transition-all text-xs shadow-md active:scale-95 disabled:opacity-50"
+                  className="px-8 py-3 rounded-xl bg-[#8A1538] text-white font-bold hover:bg-[#6e112d] transition-all text-xs shadow-md active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? 'সেভ হচ্ছে...' : 'সেটিং সেভ করুন'}
                 </button>

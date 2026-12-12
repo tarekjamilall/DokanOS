@@ -243,31 +243,62 @@ export default function CouponManager({
   };
 
   // Save Edit Coupon
-  const handleSaveEdit = (e: React.FormEvent) => {
+  // Save Edit Coupon with Real PATCH API
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCoupon || !editingCoupon.code.trim()) return;
 
-    if (editingCoupon.discountType === 'fixed_product' && (!editingCoupon.applicableProducts || editingCoupon.applicableProducts.length === 0)) {
+    if (
+      editingCoupon.discountType === 'fixed_product' &&
+      (!editingCoupon.applicableProducts || editingCoupon.applicableProducts.length === 0)
+    ) {
       showToast('Please select at least one product for Fixed Product Discount.', 'error');
       return;
     }
 
-    const updated = coupons.map((c) =>
-      c.id === editingCoupon.id
-        ? {
-            ...editingCoupon,
-            code: editingCoupon.code.trim().toUpperCase(),
-            amount: Number(editingCoupon.amount) || 0,
-            minSpend: editingCoupon.minSpend ? Number(editingCoupon.minSpend) : undefined,
-            limitUsageToXItems: editingCoupon.limitUsageToXItems ? Number(editingCoupon.limitUsageToXItems) : undefined,
-            usageLimit: editingCoupon.usageLimit ? Number(editingCoupon.usageLimit) : undefined,
-          }
-        : c
-    );
-    setCoupons(updated);
-    if (onCouponChange) onCouponChange(updated);
-    setEditingCoupon(null);
-    showToast('Coupon details updated successfully!', 'success');
+    const upperCode = editingCoupon.code.trim().toUpperCase();
+    try {
+      const res = await fetch('/api/merchant/coupons', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingCoupon.id,
+          domain,
+          code: upperCode,
+          discountType: editingCoupon.discountType === 'percent' ? 'percentage' : 'flat',
+          discountValue: Number(editingCoupon.amount) || 0,
+          minOrderAmount: editingCoupon.minSpend ? Number(editingCoupon.minSpend) : 0,
+          expirationDate: editingCoupon.expiryDate || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || 'Failed to update coupon in database.', 'error');
+        return;
+      }
+
+      const updated = coupons.map((c) =>
+        c.id === editingCoupon.id
+          ? {
+              ...editingCoupon,
+              code: upperCode,
+              amount: Number(editingCoupon.amount) || 0,
+              minSpend: editingCoupon.minSpend ? Number(editingCoupon.minSpend) : undefined,
+              limitUsageToXItems: editingCoupon.limitUsageToXItems
+                ? Number(editingCoupon.limitUsageToXItems)
+                : undefined,
+              usageLimit: editingCoupon.usageLimit ? Number(editingCoupon.usageLimit) : undefined,
+            }
+          : c
+      );
+      setCoupons(updated);
+      if (onCouponChange) onCouponChange(updated);
+      setEditingCoupon(null);
+      showToast('🎉 Coupon updated in database!', 'success');
+    } catch {
+      showToast('⚠️ Network error while updating coupon!', 'error');
+    }
   };
 
   // Filtered Coupons List

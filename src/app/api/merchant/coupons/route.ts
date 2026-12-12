@@ -61,7 +61,6 @@ export async function POST(request: Request) {
     const tenant = auth.tenant;
     const upperCode = String(code).toUpperCase().trim();
 
-    // Check duplicate code
     const existingCoupon = await auth.payload.find({
       collection: 'coupons',
       where: {
@@ -107,7 +106,80 @@ export async function POST(request: Request) {
   }
 }
 
-// 🗑️ 3. DELETE: কুপন ডিলিট করা (মালিকানা যাচাইসহ)
+// ✏️ 3. PATCH: কুপন এডিট/আপডেট করা
+export async function PATCH(request: Request) {
+  try {
+    const {
+      id,
+      domain,
+      code,
+      discountType,
+      discountValue,
+      minOrderAmount,
+      expirationDate,
+    } = await request.json();
+
+    if (!id) {
+      return NextResponse.json({ error: 'কুপন আইডি আবশ্যক।' }, { status: 400 });
+    }
+
+    const auth = await verifyMerchantAccess(request.headers, domain);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const existing = await auth.payload.findByID({
+      collection: 'coupons',
+      id,
+      overrideAccess: true,
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'কুপন খুঁজে পাওয়া যায়নি।' }, { status: 404 });
+    }
+
+    if (auth.user.role !== 'super-admin') {
+      const couponTenantId =
+        typeof existing.tenant === 'object' ? existing.tenant?.id : existing.tenant;
+      if (!auth.tenant || String(couponTenantId) !== String(auth.tenant.id)) {
+        return NextResponse.json(
+          { error: 'আপনি অন্য স্টোরের কুপন পরিবর্তন করতে পারবেন না।' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const updateData: any = {};
+    if (code) updateData.code = String(code).toUpperCase().trim();
+    if (discountType) updateData.discountType = discountType;
+    if (discountValue !== undefined) updateData.discountValue = Number(discountValue);
+    if (minOrderAmount !== undefined) updateData.minOrderAmount = Number(minOrderAmount) || 0;
+    if (expirationDate !== undefined) {
+      updateData.expirationDate = expirationDate ? new Date(expirationDate).toISOString() : null;
+    }
+
+    const updatedCoupon = await auth.payload.update({
+      collection: 'coupons',
+      id,
+      data: updateData,
+      overrideAccess: true,
+    });
+
+    return NextResponse.json({
+      success: true,
+      coupon: updatedCoupon,
+      message: '🎉 কুপন সফলভাবে আপডেট হয়েছে!',
+    });
+  } catch (error: any) {
+    console.error('Coupon Update Error:', error);
+    return NextResponse.json(
+      { error: error.message || 'কুপন আপডেট করতে সমস্যা হয়েছে।' },
+      { status: 500 }
+    );
+  }
+}
+
+// 🗑️ 4. DELETE: কুপন ডিলিট করা (মালিকানা যাচাইসহ)
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);

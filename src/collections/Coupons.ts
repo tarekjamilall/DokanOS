@@ -65,6 +65,8 @@ export const Coupons: CollectionConfig = {
           options: [
             { label: 'Percentage (%)', value: 'percentage' },
             { label: 'Fixed Amount (৳)', value: 'fixed' },
+            { label: 'Fixed Cart Discount (৳)', value: 'fixed_cart' },
+            { label: 'Fixed Product Discount (৳)', value: 'fixed_product' },
           ],
           defaultValue: 'percentage',
           required: true,
@@ -92,6 +94,18 @@ export const Coupons: CollectionConfig = {
           label: 'Coupon Expiry Date',
         },
       ],
+    },
+    {
+      name: 'applicableProducts',
+      type: 'relationship',
+      relationTo: 'products',
+      hasMany: true,
+      label: 'Applicable Products (For Fixed Product Discount)',
+    },
+    {
+      name: 'description',
+      type: 'text',
+      label: 'Coupon Description',
     },
     {
       name: 'tenant',

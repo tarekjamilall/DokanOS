@@ -52,6 +52,8 @@ export async function provisionNewTenantStore(input: CreateStoreInput) {
       planType: (['starter', 'business', 'enterprise', 'custom'].includes(input.planId || '')
         ? input.planId
         : 'business') as 'starter' | 'business' | 'enterprise' | 'custom',
+      ownerName: input.ownerName?.trim() || input.name.trim(),
+      ownerPhone: cleanPhone,
       merchantEmail: cleanEmail,
       contactPhone: cleanPhone,
       helplinePhone: cleanPhone,

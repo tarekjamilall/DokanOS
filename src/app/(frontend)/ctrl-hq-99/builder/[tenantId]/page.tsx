@@ -1,7 +1,7 @@
 // src/app/(frontend)/ctrl-hq-99/builder/[tenantId]/page.tsx
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -13,15 +13,23 @@ import {
   ArrowLeft,
   RefreshCw,
   FileText,
+  Undo2,
+  Redo2,
+  BookmarkCheck,
 } from 'lucide-react';
 import {
   THEME_REGISTRY,
   SectionBlock,
+  BlockVariant,
   PageKey,
+  ALL_31_PAGES_META,
 } from '@/data/templates/theme-registry';
 import { getTenantThemeConfig, saveTenantThemeBlocks } from '@/app/actions/builder-actions';
-import LeftBuilderSidebar, { SelectedElementState } from '@/components/builder/LeftBuilderSidebar';
-import { ElementKind } from '@/components/builder/Editable';
+import LeftBuilderSidebar, {
+  BuilderBrandingState,
+  SelectedElementState,
+} from '@/components/builder/LeftBuilderSidebar';
+import { ElementKind, ElementStyleConfig } from '@/components/builder/Editable';
 import { StoreHeader, StoreFooter } from '@/components/storefront/blocks/StoreHeaderFooter';
 import HeroSections from '@/components/storefront/blocks/HeroSections';
 import CategorySections from '@/components/storefront/blocks/CategorySections';
@@ -31,37 +39,6 @@ import ReviewsSections from '@/components/storefront/blocks/ReviewsSections';
 import TrustBadgeSections from '@/components/storefront/blocks/TrustBadgeSections';
 import PageRenderer from '@/components/storefront/pages/PageRenderer';
 
-const PAGE_LIST: { key: PageKey; label: string }[] = [
-  { key: 'home', label: '01. Homepage' },
-  { key: 'product', label: '02. Single Product' },
-  { key: 'about', label: '03. About Us' },
-  { key: 'contact', label: '04. Contact Us' },
-  { key: 'shop', label: '05. All Products (Shop)' },
-  { key: 'category', label: '06. Category Page' },
-  { key: 'subcategory', label: '07. Sub-Category' },
-  { key: 'search', label: '08. Search Results' },
-  { key: 'cart', label: '09. Shopping Cart' },
-  { key: 'checkout', label: '10. Express Checkout' },
-  { key: 'thankyou', label: '11. Order Thank You' },
-  { key: 'tracking', label: '12. Track Order' },
-  { key: 'login', label: '13. Customer Login' },
-  { key: 'register', label: '14. Register' },
-  { key: 'forgot', label: '15. Forgot Password' },
-  { key: 'reset', label: '16. Reset Password' },
-  { key: 'account', label: '17. Account Dashboard' },
-  { key: 'orders', label: '18. My Orders' },
-  { key: 'order-detail', label: '19. Order Details' },
-  { key: 'profile', label: '20. Profile & Addresses' },
-  { key: 'password', label: '21. Change Password' },
-  { key: 'policy-shipping', label: '22. Shipping Policy' },
-  { key: 'policy-exchange', label: '23. Exchange Policy' },
-  { key: 'policy-refund', label: '24. Refund Policy' },
-  { key: 'policy-privacy', label: '25. Privacy Policy' },
-  { key: 'policy-terms', label: '26. Terms & Conditions' },
-  { key: '404', label: '27. 404 Not Found' },
-  { key: 'maintenance', label: '28. Maintenance Mode' },
-];
-
 export default function SiteBuilderPage() {
   const params = useParams();
   const tenantId = params?.tenantId as string;
@@ -69,35 +46,85 @@ export default function SiteBuilderPage() {
   const [deviceMode, setDeviceMode] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [activePage, setActivePage] = useState<PageKey>('home');
   const [isSaving, setIsSaving] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [storeName, setStoreName] = useState('Aura Store');
 
   const [templateId, setTemplateId] = useState<string>('template-01');
   const [primaryColor, setPrimaryColor] = useState<string>('#4f46e5');
   const [accentColor, setAccentColor] = useState<string>('#9333ea');
   const [blocks, setBlocks] = useState<SectionBlock[]>([]);
   const [pageCopy, setPageCopy] = useState<Record<string, Record<string, string>>>({});
+  const [hiddenElements, setHiddenElements] = useState<Record<string, boolean>>({});
+  const [elementStyles, setElementStyles] = useState<Record<string, ElementStyleConfig>>({});
+  const [branding, setBranding] = useState<BuilderBrandingState>({
+    storeName: 'Aura Store',
+    brandLogo: '',
+    favicon: '',
+    showAnnouncement: true,
+    announcementText: '',
+    headerLinks: [],
+    showTrackOrder: true,
+  });
+
+  const [realProducts, setRealProducts] = useState<any[]>([]);
+  const [realCategories, setRealCategories] = useState<any[]>([]);
+  const [mediaItems, setMediaItems] = useState<Array<{ id: string; url: string; alt: string }>>([]);
 
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [selectedElement, setSelectedElement] = useState<SelectedElementState | null>(null);
+
+  // Undo / Redo History Stack
+  const [history, setHistory] = useState<SectionBlock[][]>([]);
+  const [future, setFuture] = useState<SectionBlock[][]>([]);
+
+  const commitBlocks = useCallback((updater: (prev: SectionBlock[]) => SectionBlock[]) => {
+    setBlocks((prev) => {
+      const next = updater(prev);
+      setHistory((h) => [...h.slice(-25), prev]);
+      setFuture([]);
+      return next;
+    });
+  }, []);
+
+  const handleUndo = () => {
+    if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setFuture((f) => [blocks, ...f]);
+    setBlocks(previous);
+  };
+
+  const handleRedo = () => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setHistory((h) => [...h, blocks]);
+    setBlocks(next);
+  };
 
   useEffect(() => {
     async function loadConfig() {
       setIsLoading(true);
       const fallbackTheme = Object.values(THEME_REGISTRY).at(0);
       try {
-        const res = await getTenantThemeConfig(tenantId);
+        const res: any = await getTenantThemeConfig(tenantId);
+        if (res.success) {
+          if (res.branding) setBranding(res.branding);
+          if (Array.isArray(res.products)) setRealProducts(res.products);
+          if (Array.isArray(res.categories)) setRealCategories(res.categories);
+          if (Array.isArray(res.mediaItems)) setMediaItems(res.mediaItems);
 
-        if (res.success && res.themeConfig) {
-          const cfg = res.themeConfig as Record<string, any>;
-          if (res.tenantName) setStoreName(res.tenantName);
+          const rawCfg = (res.themeConfig as Record<string, any>) || {};
+          const cfg = rawCfg.draft ? rawCfg.draft : rawCfg;
+
           if (cfg.templateId && THEME_REGISTRY[cfg.templateId]) {
             setTemplateId(cfg.templateId);
           }
           if (cfg.styles?.primaryColor) setPrimaryColor(cfg.styles.primaryColor);
           if (cfg.styles?.accentColor) setAccentColor(cfg.styles.accentColor);
           if (cfg.pageCopy) setPageCopy(cfg.pageCopy);
+          if (cfg.hiddenElements) setHiddenElements(cfg.hiddenElements);
+          if (cfg.elementStyles) setElementStyles(cfg.elementStyles);
 
           if (cfg.pages?.home && Array.isArray(cfg.pages.home)) {
             setBlocks(cfg.pages.home);
@@ -110,7 +137,7 @@ export default function SiteBuilderPage() {
           setAccentColor(fallbackTheme.styles.accentColor);
           setBlocks(fallbackTheme.pages.home);
         }
-      } catch (err) {
+      } catch {
         if (fallbackTheme) setBlocks(fallbackTheme.pages.home);
       } finally {
         setIsLoading(false);
@@ -119,25 +146,24 @@ export default function SiteBuilderPage() {
     if (tenantId) loadConfig();
   }, [tenantId]);
 
-  const handleSelectElement = (scopeId: string, elKey: string, label: string, kind: ElementKind) => {
+  const handleSelectElement = (
+    scopeId: string,
+    elKey: string,
+    label: string,
+    kind: ElementKind
+  ) => {
     setSelectedElement({ scopeId, elKey, label, kind });
     if (activePage === 'home') {
       setSelectedBlockId(scopeId);
     }
   };
 
-  const handleSwitchTemplate = (newTemplateId: string) => {
-    const selectedTheme = THEME_REGISTRY[newTemplateId];
-    if (!selectedTheme) return;
-    setTemplateId(newTemplateId);
-    setPrimaryColor(selectedTheme.styles.primaryColor);
-    setAccentColor(selectedTheme.styles.accentColor);
-    setBlocks(JSON.parse(JSON.stringify(selectedTheme.pages.home)));
-    setSelectedBlockId(null);
-    setSelectedElement(null);
-  };
-
-  const handleAddBlock = (type: SectionBlock['type'], title: string, defaultSettings: Record<string, any>) => {
+  const handleAddBlock = (
+    type: SectionBlock['type'],
+    title: string,
+    defaultSettings: Record<string, any>,
+    position: 'above' | 'below' | 'end' = 'end'
+  ) => {
     const defaultVariant =
       THEME_REGISTRY[templateId]?.pages?.home?.at(0)?.variant ??
       Object.values(THEME_REGISTRY).at(0)!.pages.home.at(0)!.variant;
@@ -148,15 +174,24 @@ export default function SiteBuilderPage() {
       variant: defaultVariant,
       title,
       status: 'active',
-      settings: { ...defaultSettings },
+      settings: JSON.parse(JSON.stringify(defaultSettings)),
     };
-    setBlocks((prev) => [...prev, newBlock]);
+
+    commitBlocks((prev) => {
+      if (position === 'end' || !selectedBlockId) return [...prev, newBlock];
+      const idx = prev.findIndex((b) => b.id === selectedBlockId);
+      if (idx === -1) return [...prev, newBlock];
+      const insertAt = position === 'above' ? idx : idx + 1;
+      const copy = [...prev];
+      copy.splice(insertAt, 0, newBlock);
+      return copy;
+    });
     setSelectedBlockId(newBlock.id);
     setSelectedElement(null);
   };
 
   const handleToggleBlock = (blockId: string) => {
-    setBlocks((prev) =>
+    commitBlocks((prev) =>
       prev.map((b) =>
         b.id === blockId ? { ...b, status: b.status === 'active' ? 'inactive' : 'active' } : b
       )
@@ -164,56 +199,59 @@ export default function SiteBuilderPage() {
   };
 
   const handleMoveBlock = (index: number, direction: 'up' | 'down') => {
-    const list = [...blocks];
-    const targetIdx = direction === 'up' ? index - 1 : index + 1;
-    if (targetIdx < 0 || targetIdx >= list.length) return;
-    const temp = list[index];
-    list[index] = list[targetIdx];
-    list[targetIdx] = temp;
-    setBlocks(list);
+    commitBlocks((prev) => {
+      const list = [...prev];
+      const targetIdx = direction === 'up' ? index - 1 : index + 1;
+      if (targetIdx < 0 || targetIdx >= list.length) return prev;
+      const temp = list[index];
+      list[index] = list[targetIdx];
+      list[targetIdx] = temp;
+      return list;
+    });
   };
 
   const handleDeleteBlock = (blockId: string) => {
-    setBlocks((prev) => prev.filter((b) => b.id !== blockId));
+    commitBlocks((prev) => prev.filter((b) => b.id !== blockId));
     if (selectedBlockId === blockId) setSelectedBlockId(null);
     if (selectedElement?.scopeId === blockId) setSelectedElement(null);
   };
 
   const handleUpdateBlockSetting = (blockId: string, key: string, value: any) => {
-    setBlocks((prev) =>
+    commitBlocks((prev) =>
       prev.map((b) =>
         b.id === blockId ? { ...b, settings: { ...(b.settings || {}), [key]: value } } : b
       )
     );
   };
 
-  const handleUpdatePageCopy = (pageKey: string, elKey: string, value: string) => {
-    setPageCopy((prev) => ({
-      ...prev,
-      [pageKey]: { ...(prev[pageKey] || {}), [elKey]: value },
-    }));
+  const handleChangeBlockVariant = (blockId: string, variant: BlockVariant) => {
+    commitBlocks((prev) =>
+      prev.map((b) => (b.id === blockId ? { ...b, variant } : b))
+    );
   };
 
-  const handleSaveAndPublish = async () => {
+  const handleSave = async (mode: 'draft' | 'publish') => {
     setIsSaving(true);
     const res = await saveTenantThemeBlocks({
       tenantId,
       pageKey: 'home',
       blocks,
       templateId,
-      styles: {
-        primaryColor,
-        accentColor,
-      },
+      styles: { primaryColor, accentColor },
       pageCopy,
+      hiddenElements,
+      elementStyles,
+      branding,
+      mode,
     });
     setIsSaving(false);
 
     if (res.success) {
-      setIsSaved(true);
-      setTimeout(() => setIsSaved(false), 2500);
+      setSaveNotice(mode === 'draft' ? 'Draft Saved!' : 'Published Live!');
+      setTimeout(() => setSaveNotice(null), 2500);
     } else {
-      alert(res.error || 'সেভ করতে ব্যর্থ হয়েছে।');
+      setSaveNotice(res.error || 'Failed to save.');
+      setTimeout(() => setSaveNotice(null), 3000);
     }
   };
 
@@ -265,7 +303,7 @@ export default function SiteBuilderPage() {
       <div className="h-screen w-screen flex items-center justify-center bg-slate-950 text-white">
         <div className="flex flex-col items-center gap-3">
           <RefreshCw className="w-6 h-6 animate-spin text-indigo-400" />
-          <span className="text-xs font-bold font-mono">ভিজ্যুয়াল বিল্ডার লোড হচ্ছে...</span>
+          <span className="text-xs font-bold font-mono">Loading Visual Site Builder...</span>
         </div>
       </div>
     );
@@ -276,21 +314,24 @@ export default function SiteBuilderPage() {
       <header className="h-14 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between shrink-0 z-30 select-none gap-3">
         <div className="flex items-center gap-3">
           <Link
-            href="/ctrl-hq-99"
+            href="/ctrl-hq-99?tab=themes"
             className="w-8 h-8 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 hover:text-white transition"
-            title="সুপার অ্যাডমিনে ফিরে যান"
+            title="Back to Super Admin"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <span className="text-xs font-extrabold text-white block leading-none">{storeName}</span>
+            <span className="text-xs font-extrabold text-white block leading-none">
+              {branding.storeName}
+            </span>
             <span className="text-[10px] font-mono text-indigo-400 block mt-0.5">
-              Visual Site Builder
+              Visual Site Builder · {realProducts.length} Products Loaded
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          {/* 31-Page Selector */}
           <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 h-9">
             <FileText className="w-3.5 h-3.5 text-indigo-400" />
             <select
@@ -301,7 +342,7 @@ export default function SiteBuilderPage() {
               }}
               className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer"
             >
-              {PAGE_LIST.map((p) => (
+              {ALL_31_PAGES_META.map((p) => (
                 <option key={p.key} value={p.key} className="bg-slate-900 text-white">
                   {p.label}
                 </option>
@@ -309,6 +350,29 @@ export default function SiteBuilderPage() {
             </select>
           </div>
 
+          {/* Undo / Redo */}
+          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={handleUndo}
+              title="Undo"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={future.length === 0}
+              onClick={handleRedo}
+              title="Redo"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Device Frame Switcher */}
           <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
             {(
               [
@@ -337,33 +401,46 @@ export default function SiteBuilderPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isSaving}
-          onClick={handleSaveAndPublish}
-          className={`h-9 px-4 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition shadow-xs disabled:opacity-50 ${
-            isSaved
-              ? 'bg-emerald-600 text-white'
-              : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-          }`}
-        >
-          {isSaving ? (
-            <>
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>সেভ হচ্ছে...</span>
-            </>
-          ) : isSaved ? (
-            <>
-              <Check className="w-3.5 h-3.5" />
-              <span>পাবলিশ সম্পন্ন!</span>
-            </>
-          ) : (
-            <>
-              <Save className="w-3.5 h-3.5" />
-              <span>Save &amp; Publish</span>
-            </>
-          )}
-        </button>
+        {/* Draft + Publish Actions */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => handleSave('draft')}
+            className="h-9 px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <BookmarkCheck className="w-3.5 h-3.5" />
+            <span>Save Draft</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => handleSave('publish')}
+            className={`h-9 px-4 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition shadow-xs disabled:opacity-50 ${
+              saveNotice
+                ? 'bg-emerald-600 text-white'
+                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+            }`}
+          >
+            {isSaving ? (
+              <>
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : saveNotice ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>{saveNotice}</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-3.5 h-3.5" />
+                <span>Publish Live</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 flex overflow-hidden">
@@ -373,9 +450,12 @@ export default function SiteBuilderPage() {
           selectedBlockId={selectedBlockId}
           selectedElement={selectedElement}
           pageCopy={pageCopy}
-          templateId={templateId}
+          hiddenElements={hiddenElements}
+          elementStyles={elementStyles}
           primaryColor={primaryColor}
           accentColor={accentColor}
+          branding={branding}
+          mediaItems={mediaItems}
           onSelectBlock={setSelectedBlockId}
           onClearElement={() => setSelectedElement(null)}
           onAddBlock={handleAddBlock}
@@ -383,12 +463,27 @@ export default function SiteBuilderPage() {
           onMoveBlock={handleMoveBlock}
           onDeleteBlock={handleDeleteBlock}
           onUpdateBlockSetting={handleUpdateBlockSetting}
-          onUpdatePageCopy={handleUpdatePageCopy}
-          onSwitchTemplate={handleSwitchTemplate}
+          onChangeBlockVariant={handleChangeBlockVariant}
+          onUpdatePageCopy={(pageKey, elKey, val) =>
+            setPageCopy((prev) => ({
+              ...prev,
+              [pageKey]: { ...(prev[pageKey] || {}), [elKey]: val },
+            }))
+          }
+          onToggleElementVisibility={(key) =>
+            setHiddenElements((prev) => ({ ...prev, [key]: !prev[key] }))
+          }
+          onUpdateElementStyle={(key, patch) =>
+            setElementStyles((prev) => ({
+              ...prev,
+              [key]: { ...(prev[key] || {}), ...patch },
+            }))
+          }
           onChangeColors={(p, a) => {
             setPrimaryColor(p);
             setAccentColor(a);
           }}
+          onChangeBranding={(patch) => setBranding((prev) => ({ ...prev, ...patch }))}
         />
 
         <main
@@ -406,69 +501,59 @@ export default function SiteBuilderPage() {
                 '--brand-accent': accentColor,
               } as React.CSSProperties
             }
-            className={`aura-canvas transition-all duration-300 min-h-full rounded-2xl shadow-2xl overflow-hidden flex flex-col justify-between bg-[#f8fafc] text-slate-900 ${
-              deviceMode === 'desktop'
-                ? 'w-full max-w-6xl'
+            className={`@container bg-white text-slate-900 shadow-2xl transition-all duration-300 overflow-x-hidden relative ${
+              deviceMode === 'mobile'
+                ? 'w-[390px] min-h-[780px] rounded-[2.2rem] border-[6px] border-slate-800'
                 : deviceMode === 'tablet'
-                ? 'w-[768px]'
-                : 'w-[390px]'
+                  ? 'w-[768px] min-h-[820px] rounded-2xl border-4 border-slate-800'
+                  : 'w-full min-h-full rounded-xl'
             }`}
           >
-            <div>
-              <StoreHeader
-                storeName={storeName}
-                cartCount={2}
-                isEditorMode={true}
-                onNavigatePage={(p) => {
-                  setActivePage(p);
-                  setSelectedElement(null);
-                }}
-                onOpenCart={() => setActivePage('cart')}
-              />
+            <StoreHeader
+              storeName={branding.storeName}
+              cartCount={2}
+              onNavigatePage={(p) => setActivePage(p)}
+              onOpenCart={() => {}}
+              isEditorMode
+            />
 
-              {activePage === 'home' ? (
-                <div className="space-y-6 sm:space-y-8 py-4 sm:py-6">
-                  {blocks.map((block) => {
-                    if (block.status !== 'active') return null;
-                    const isSelected = block.id === selectedBlockId;
-                    return (
-                      <div
-                        key={block.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedBlockId(block.id);
-                        }}
-                        className={`relative transition ${
-                          isSelected ? 'ring-2 ring-indigo-500 ring-offset-2' : 'hover:ring-1 hover:ring-indigo-300/60'
-                        }`}
-                      >
-                        {renderHomeBlock(block)}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <PageRenderer
-                  pageKey={activePage}
-                  pageCopy={pageCopy}
-                  isEditorMode={true}
-                  selectedElKey={selectedElKey}
-                  onSelectElement={handleSelectElement}
-                  onNavigatePage={(p) => {
-                    setActivePage(p);
-                    setSelectedElement(null);
-                  }}
-                  storeName={storeName}
-                />
-              )}
-            </div>
+            {activePage === 'home' ? (
+              <div className="space-y-4 pb-10">
+                {blocks
+                  .filter((b) => b.status === 'active')
+                  .map((block) => (
+                    <div
+                      key={block.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedBlockId(block.id);
+                        setSelectedElement(null);
+                      }}
+                      className={`relative transition ${
+                        selectedBlockId === block.id
+                          ? 'ring-2 ring-indigo-500 ring-inset'
+                          : 'hover:ring-1 hover:ring-indigo-300'
+                      }`}
+                    >
+                      {renderHomeBlock(block)}
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <PageRenderer
+                pageKey={activePage}
+                storeName={branding.storeName}
+                pageCopy={pageCopy}
+                isEditorMode
+                selectedElKey={selectedElKey}
+                onSelectElement={handleSelectElement}
+                onNavigatePage={(p) => setActivePage(p)}
+              />
+            )}
 
             <StoreFooter
-              storeName={storeName}
-              onNavigatePage={(p) => {
-                setActivePage(p);
-                setSelectedElement(null);
-              }}
+              storeName={branding.storeName}
+              onNavigatePage={(p) => setActivePage(p)}
             />
           </div>
         </main>

@@ -61,65 +61,114 @@ export default async function MerchantDashboardPage({ params }: Props) {
   let orders: any[] = [];
   let products: any[] = [];
   let categories: any[] = [];
+  let brands: any[] = [];
   let coupons: any[] = [];
   let pages: any[] = [];
+  let contactMessages: any[] = [];
+  let globalNotice: { message: string; active: boolean; updatedAt?: string } = {
+    message: '',
+    active: false,
+  };
 
   try {
-    const [orderQuery, productQuery, catQuery, couponQuery, pageQuery] = await Promise.all([
-      payload.find({
-        collection: 'orders',
-        where: { tenant: { equals: tenant.id } },
-        limit: 100,
-        sort: '-createdAt',
-        overrideAccess: true,
-      }),
-      payload.find({
-        collection: 'products',
-        where: { tenant: { equals: tenant.id } },
-        limit: 100,
-        sort: '-createdAt',
-        depth: 2,
-        overrideAccess: true,
-      }),
-      payload.find({
-        collection: 'categories',
-        where: { tenant: { equals: tenant.id } },
-        limit: 100,
-        overrideAccess: true,
-      }),
-      payload.find({
-        collection: 'coupons',
-        where: { tenant: { equals: tenant.id } },
-        limit: 100,
-        overrideAccess: true,
-      }),
-      payload.find({
-        collection: 'pages',
-        where: { tenant: { equals: tenant.id } },
-        limit: 100,
-        overrideAccess: true,
-      }),
-    ]);
+    const [orderQuery, productQuery, catQuery, brandQuery, couponQuery, pageQuery, msgQuery] =
+      await Promise.all([
+        payload.find({
+          collection: 'orders',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          sort: '-createdAt',
+          overrideAccess: true,
+        }),
+        payload.find({
+          collection: 'products',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          sort: '-createdAt',
+          depth: 2,
+          overrideAccess: true,
+        }),
+        payload.find({
+          collection: 'categories',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          overrideAccess: true,
+        }),
+        payload.find({
+          collection: 'brands',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          overrideAccess: true,
+        }),
+        payload.find({
+          collection: 'coupons',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          overrideAccess: true,
+        }),
+        payload.find({
+          collection: 'pages',
+          where: { tenant: { equals: tenant.id } },
+          limit: 100,
+          overrideAccess: true,
+        }),
+        payload
+          .find({
+            collection: 'contact-messages',
+            where: { tenant: { equals: tenant.id } },
+            limit: 50,
+            sort: '-createdAt',
+            overrideAccess: true,
+          })
+          .catch(() => ({ docs: [] })),
+      ]);
 
     orders = orderQuery.docs;
     products = productQuery.docs;
     categories = catQuery.docs;
+    brands = brandQuery.docs;
     coupons = couponQuery.docs;
     pages = pageQuery.docs;
+    contactMessages = msgQuery.docs || [];
+
+    const globalDoc: any = await payload
+      .findGlobal({ slug: 'global-settings', overrideAccess: true })
+      .catch(() => null);
+    if (globalDoc?.broadcastNotice && globalDoc?.noticeActive !== false) {
+      globalNotice = {
+        message: String(globalDoc.broadcastNotice),
+        active: true,
+        updatedAt: String(globalDoc.updatedAt || 'v1'),
+      };
+    }
   } catch (error) {
     console.error('Error loading merchant admin suite data:', error);
   }
 
+  const planName =
+    typeof tenant?.plan === 'object' && tenant?.plan?.name
+      ? String(tenant.plan.name)
+      : 'Starter Plan';
+
   return (
     <MerchantAdminSuite
+      tenantId={String(tenant.id)}
       domain={domain}
       storeName={tenant?.name || 'My Store'}
       brandLogo={tenant?.brandLogo || ''}
+      planName={planName}
       orders={orders}
       products={products}
       categories={categories}
+      brands={brands}
       coupons={coupons}
       pages={pages}
+      contactMessages={contactMessages}
+      subscriptionExpiresAt={(tenant as any)?.subscriptionExpiresAt || ''}
+      globalNotice={globalNotice}
+      initialMaintenanceMode={Boolean((tenant as any)?.maintenanceMode)}
+      initialSupportEmail={String((tenant as any)?.supportEmail || '')}
+      initialContactEmail={String((tenant as any)?.contactReceivingEmail || '')}
     />
   );
 }

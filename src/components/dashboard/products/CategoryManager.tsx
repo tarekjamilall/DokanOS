@@ -14,7 +14,7 @@ type Category = {
 
 type CategoryManagerProps = {
   initialCategories?: Category[];
-  domain?: string; // 👈 domain যুক্ত করা হলো
+  domain?: string;
   onCategoryChange?: (categories: Category[]) => void;
 };
 
@@ -33,7 +33,7 @@ function bnToEnSlug(text: string): string {
     'ড়': 'r', 'ঢ়': 'rh', 'য়': 'y', 'ৎ': 't', 'ং': 'ng', 'ঃ': 'h', 'ঁ': '',
     'া': 'a', 'ি': 'i', 'ী': 'ee', 'ু': 'u', 'ূ': 'oo', 'ৃ': 'ri',
     'ে': 'e', 'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou', '্': '',
-    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9'
+    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
   };
 
   let converted = '';
@@ -55,45 +55,8 @@ export default function CategoryManager({
   domain = '',
   onCategoryChange,
 }: CategoryManagerProps) {
-  // Category List State
-  const [categories, setCategories] = useState<Category[]>(
-    initialCategories.length > 0
-      ? initialCategories
-      : [
-        {
-          id: 'cat-1',
-          name: 'Premium Cotton T-Shirts',
-          slug: 'premium-cotton-tshirts',
-          parentId: null,
-          description: '100% Combed Organic Cotton Luxury Wear',
-          count: 24,
-        },
-        {
-          id: 'cat-2',
-          name: 'Polarized Aviator Sunglasses',
-          slug: 'polarized-aviator-sunglasses',
-          parentId: null,
-          description: 'UV400 Protected Luxury Eyewear Collection',
-          count: 18,
-        },
-        {
-          id: 'cat-3',
-          name: 'Slim-Fit Graphic Tees',
-          slug: 'slim-fit-graphic-tees',
-          parentId: 'cat-1',
-          description: 'Designer Edition Breathable Urban Fashion',
-          count: 9,
-        },
-        {
-          id: 'cat-4',
-          name: 'Handcrafted Leather Belts',
-          slug: 'handcrafted-leather-belts',
-          parentId: null,
-          description: 'Full-Grain Italian Genuine Leather Accessories',
-          count: 12,
-        },
-      ]
-  );
+  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [loading, setLoading] = useState(false);
 
   // Form States for Adding Category
   const [name, setName] = useState('');
@@ -106,10 +69,8 @@ export default function CategoryManager({
   // Search Query
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Edit Modal State
+  // Edit & Delete Modal States
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
-
-  // Delete Confirmation Modal State
   const [deleteModal, setDeleteModal] = useState<{
     show: boolean;
     category: Category | null;
@@ -125,7 +86,11 @@ export default function CategoryManager({
   const editImageInputRef = useRef<HTMLInputElement>(null);
 
   // Toast State
-  const [toast, setToast] = useState<{ show: boolean; msg: string; type: 'success' | 'error' | 'info' }>({
+  const [toast, setToast] = useState<{
+    show: boolean;
+    msg: string;
+    type: 'success' | 'error' | 'info';
+  }>({
     show: false,
     msg: '',
     type: 'success',
@@ -135,6 +100,26 @@ export default function CategoryManager({
     setToast({ show: true, msg, type });
     setTimeout(() => setToast({ show: false, msg: '', type: 'success' }), 3500);
   };
+
+  // Load categories from database when domain is provided
+  useEffect(() => {
+    if (!domain) return;
+    const loadCategories = async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/merchant/categories?domain=${encodeURIComponent(domain)}`);
+        const data = await res.json();
+        if (res.ok && data.success && Array.isArray(data.categories)) {
+          setCategories(data.categories);
+        }
+      } catch {
+        // keep initialCategories fallback
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadCategories();
+  }, [domain]);
 
   // Auto-generate Romanized Slug for New Category
   useEffect(() => {
@@ -169,8 +154,7 @@ export default function CategoryManager({
     }
   };
 
-  // Add Category Handler
-  // ➕ Add Category Handler with Real API Call (Step 96 & 97)
+  // Add Category Handler with Real API Call
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -202,10 +186,13 @@ export default function CategoryManager({
 
       if (res.ok && data.success) {
         const savedCat: Category = {
-          id: data.category.id,
+          id: String(data.category.id),
           name: data.category.name,
           slug: data.category.slug,
-          parentId: typeof data.category.parent === 'object' ? data.category.parent?.id : (data.category.parent || null),
+          parentId:
+            typeof data.category.parent === 'object'
+              ? data.category.parent?.id
+              : data.category.parent || null,
           description: data.category.description || '',
           count: 0,
         };
@@ -214,7 +201,6 @@ export default function CategoryManager({
         setCategories(updated);
         if (onCategoryChange) onCategoryChange(updated);
 
-        // Reset Form
         setName('');
         setSlug('');
         setIsCustomSlug(false);
@@ -225,11 +211,10 @@ export default function CategoryManager({
       } else {
         showToast(data.error || 'Failed to create category.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Network error! Please try again.', 'error');
     }
   };
-
 
   // Trigger Delete Confirmation Modal
   const requestDeleteCategory = (cat: Category) => {
@@ -241,20 +226,19 @@ export default function CategoryManager({
     });
   };
 
-  // Confirm Delete Action (Subcategories automatically convert to top-level)
-  // 🗑️ Confirm Delete Action with Real API
+  // Confirm Delete Action with Real API
   const confirmDeleteCategory = async () => {
     if (!deleteModal.category) return;
 
     const targetId = deleteModal.category.id;
 
     try {
-      const res = await fetch(`/api/merchant/categories?id=${targetId}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(
+        `/api/merchant/categories?id=${encodeURIComponent(targetId)}&domain=${encodeURIComponent(domain)}`,
+        { method: 'DELETE' }
+      );
 
       if (res.ok) {
-
         const updated = categories
           .filter((c) => c.id !== targetId)
           .map((c) => (c.parentId === targetId ? { ...c, parentId: null } : c));
@@ -263,45 +247,68 @@ export default function CategoryManager({
         if (onCategoryChange) onCategoryChange(updated);
         showToast('Category deleted successfully.', 'success');
       } else {
-        showToast('Failed to delete category.', 'error');
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'Failed to delete category.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Network error!', 'error');
     } finally {
       setDeleteModal({ show: false, category: null, hasChildren: false });
     }
   };
 
-  // Save Quick Edit
-  const handleSaveEdit = (e: React.FormEvent) => {
+  // Save Quick Edit with Real API (PATCH)
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCategory || !editingCategory.name.trim()) return;
 
-    const updated = categories.map((c) =>
-      c.id === editingCategory.id ? editingCategory : c
-    );
-    setCategories(updated);
-    if (onCategoryChange) onCategoryChange(updated);
-    setEditingCategory(null);
-    showToast('Category updated successfully!', 'success');
+    try {
+      const res = await fetch('/api/merchant/categories', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingCategory.id,
+          domain,
+          name: editingCategory.name.trim(),
+          slug: editingCategory.slug.trim(),
+          parentId: editingCategory.parentId || null,
+          description: editingCategory.description || '',
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const updated = categories.map((c) =>
+          c.id === editingCategory.id ? editingCategory : c
+        );
+        setCategories(updated);
+        if (onCategoryChange) onCategoryChange(updated);
+        setEditingCategory(null);
+        showToast('Category updated successfully!', 'success');
+      } else {
+        showToast(data.error || 'Failed to update category.', 'error');
+      }
+    } catch {
+      showToast('Network error! Please try again.', 'error');
+    }
   };
 
   // Organize Categories into Indented Tree Hierarchy
   const getHierarchicalCategories = (): { category: Category; level: number }[] => {
-    const filtered = categories.filter((c) =>
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.slug.toLowerCase().includes(searchQuery.toLowerCase())
+    const filtered = categories.filter(
+      (c) =>
+        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        c.slug.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    // If searching, show flat list
     if (searchQuery.trim()) {
       return filtered.map((c) => ({ category: c, level: 0 }));
     }
 
     const result: { category: Category; level: number }[] = [];
 
-    const appendChildren = (parentId: string | null, level: number) => {
-      const children = categories.filter((c) => (c.parentId || null) === parentId);
+    const appendChildren = (pId: string | null, level: number) => {
+      const children = categories.filter((c) => (c.parentId || null) === pId);
       children.forEach((child) => {
         result.push({ category: child, level });
         appendChildren(child.id, level + 1);
@@ -310,7 +317,6 @@ export default function CategoryManager({
 
     appendChildren(null, 0);
 
-    // Append orphans
     const processedIds = new Set(result.map((r) => r.category.id));
     categories.forEach((c) => {
       if (!processedIds.has(c.id)) {
@@ -325,17 +331,17 @@ export default function CategoryManager({
 
   return (
     <div className="space-y-6 font-sans text-[#3B3433] relative">
-
       {/* Toast Notification */}
       {toast.show && (
         <div className="fixed bottom-6 right-6 z-50 animate-bounce">
           <div
-            className={`px-5 py-3.5 rounded-2xl shadow-2xl text-xs font-bold flex items-center gap-3 border text-white ${toast.type === 'success'
-              ? 'bg-[#8A1538] border-[#8A1538]'
-              : toast.type === 'error'
+            className={`px-5 py-3.5 rounded-2xl shadow-2xl text-xs font-bold flex items-center gap-3 border text-white ${
+              toast.type === 'success'
+                ? 'bg-[#8A1538] border-[#8A1538]'
+                : toast.type === 'error'
                 ? 'bg-rose-700 border-rose-600'
                 : 'bg-stone-800 border-stone-700'
-              }`}
+            }`}
           >
             <span>{toast.type === 'success' ? '✅' : toast.type === 'error' ? '⚠️' : 'ℹ️'}</span>
             <span>{toast.msg}</span>
@@ -353,30 +359,31 @@ export default function CategoryManager({
             </span>
           </div>
           <p className="text-[11px] text-stone-400 font-mono mt-0.5">
-            WooCommerce Nested Category Tree & Indented Directory Manager
+            WooCommerce Nested Category Tree &amp; Indented Directory Manager
           </p>
         </div>
         <div className="text-xs font-bold text-stone-600 bg-stone-100 border border-stone-200 px-3.5 py-1.5 rounded-xl self-start sm:self-auto flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Active Categories: <strong className="text-[#8A1538]">{categories.length}</strong></span>
+          <span>
+            Active Categories:{' '}
+            <strong className="text-[#8A1538]">{loading ? '...' : categories.length}</strong>
+          </span>
         </div>
       </div>
 
-      {/* 2-Column Layout: Left (Add Category Form), Right (Indented Table) */}
+      {/* 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-        {/* LEFT COLUMN: Add New Category Form (4 Cols) */}
+        {/* LEFT COLUMN: Add New Category Form */}
         <div className="lg:col-span-4">
           <form
             onSubmit={handleAddCategory}
-            className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 sticky top-20"
+            className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 lg:sticky lg:top-20"
           >
             <h3 className="font-extrabold text-xs text-stone-900 border-b pb-2 flex items-center justify-between">
               <span>➕ Add New Category</span>
               <span className="text-[10px] text-[#8A1538] font-mono font-bold">TAXONOMY</span>
             </h3>
 
-            {/* Category Name */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Category Name <span className="text-rose-500">*</span>
@@ -391,7 +398,6 @@ export default function CategoryManager({
               />
             </div>
 
-            {/* Category Slug */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-bold text-stone-700">URL Slug</label>
@@ -409,16 +415,14 @@ export default function CategoryManager({
                 onChange={(e) => setSlug(e.target.value)}
                 readOnly={!isCustomSlug}
                 placeholder="e.g. premium-cotton-tshirt"
-                className={`w-full px-3.5 py-2 text-xs font-mono border border-stone-300 rounded-xl focus:ring-2 focus:ring-[#8A1538] transition placeholder:text-stone-300 ${!isCustomSlug ? 'bg-stone-50 text-stone-500' : 'bg-white font-bold'
-                  }`}
+                className={`w-full px-3.5 py-2 text-xs font-mono border border-stone-300 rounded-xl focus:ring-2 focus:ring-[#8A1538] transition placeholder:text-stone-300 ${
+                  !isCustomSlug ? 'bg-stone-50 text-stone-500' : 'bg-white font-bold'
+                }`}
               />
             </div>
 
-            {/* Parent Category Selector */}
             <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">
-                Parent Category
-              </label>
+              <label className="block text-xs font-bold text-stone-700 mb-1">Parent Category</label>
               <select
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
@@ -427,13 +431,13 @@ export default function CategoryManager({
                 <option value="">None (Top-Level Root Category)</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.parentId ? '— ' : ''}{c.name}
+                    {c.parentId ? '— ' : ''}
+                    {c.name}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Description */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Category Description
@@ -447,8 +451,6 @@ export default function CategoryManager({
               ></textarea>
             </div>
 
-
-            {/* Thumbnail Image */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Category Thumbnail
@@ -486,17 +488,15 @@ export default function CategoryManager({
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-bold text-xs rounded-xl shadow transition"
+              className="w-full py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-bold text-xs rounded-xl shadow transition cursor-pointer"
             >
               + Create Category
             </button>
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Indented Category Tree Directory (8 Cols) */}
+        {/* RIGHT COLUMN: Indented Category Tree Directory */}
         <div className="lg:col-span-8 space-y-4">
-
-          {/* Search Toolbar */}
           <div className="bg-white p-3.5 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3">
             <div className="relative flex-1">
               <input
@@ -510,7 +510,6 @@ export default function CategoryManager({
             </div>
           </div>
 
-          {/* Table Container */}
           <div className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -527,72 +526,76 @@ export default function CategoryManager({
                   {hierarchicalList.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-stone-400 font-bold">
-                        No category matches your search query.
+                        {loading ? 'Loading categories...' : 'No category matches your search query.'}
                       </td>
                     </tr>
                   ) : (
-                    hierarchicalList.map(({ category: cat,
-                      level }) => {
-                      return (
-                        <tr key={cat.id} className="hover:bg-stone-50/80 transition">
-                          <td className="p-3 text-center">
-                            {cat.image ? (
-                              <img
-                                src={cat.image}
-                                alt={cat.name}
-                                className="w-8 h-8 rounded-lg object-cover mx-auto border border-stone-200"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded-lg bg-stone-100 border border-stone-200 mx-auto flex items-center justify-center text-xs">
-                                📁
-                              </div>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            <div className="flex items-center gap-1.5">
-                              {/* Indentation Graphic Cues */}
-                              {level > 0 && (
-                                <span className="text-stone-300 font-mono select-none" style={{ paddingLeft: `${(level - 1) * 16}px` }}>
-                                  └─
-                                </span>
-                              )}
-                              <span className={`font-extrabold ${level === 0 ? 'text-stone-900 text-xs' : 'text-[#8A1538] text-[11px]'}`}>
-                                {cat.name}
-                              </span>
+                    hierarchicalList.map(({ category: cat, level }) => (
+                      <tr key={cat.id} className="hover:bg-stone-50/80 transition">
+                        <td className="p-3 text-center">
+                          {cat.image ? (
+                            <img
+                              src={cat.image}
+                              alt={cat.name}
+                              className="w-8 h-8 rounded-lg object-cover mx-auto border border-stone-200"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-stone-100 border border-stone-200 mx-auto flex items-center justify-center text-xs">
+                              📁
                             </div>
-                            {cat.description && (
-                              <p className="text-[10px] text-stone-400 truncate max-w-xs mt-0.5" style={{ paddingLeft: `${level * 16}px` }}>
-                                {cat.description}
-                              </p>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <div className="flex items-center gap-1.5">
+                            {level > 0 && (
+                              <span
+                                className="text-stone-300 font-mono select-none"
+                                style={{ paddingLeft: `${(level - 1) * 16}px` }}
+                              >
+                                └─
+                              </span>
                             )}
-                          </td>
-                          <td className="p-3 font-mono text-[11px] text-stone-500">
-                            {cat.slug}
-                          </td>
-                          <td className="p-3 text-center font-bold">
-                            <span className="px-2.5 py-0.5 bg-stone-100 rounded-full text-[10px] text-stone-700 font-bold">
-                              {cat.count || 0}
+                            <span
+                              className={`font-extrabold ${
+                                level === 0 ? 'text-stone-900 text-xs' : 'text-[#8A1538] text-[11px]'
+                              }`}
+                            >
+                              {cat.name}
                             </span>
-                          </td>
-                          <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setEditingCategory({ ...cat })}
-                              className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold rounded-lg text-[10px] transition"
+                          </div>
+                          {cat.description && (
+                            <p
+                              className="text-[10px] text-stone-400 truncate max-w-xs mt-0.5"
+                              style={{ paddingLeft: `${level * 16}px` }}
                             >
-                              ✏️ Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => requestDeleteCategory(cat)}
-                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold rounded-lg text-[10px] transition border border-rose-100"
-                            >
-                              🗑️ Delete
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
+                              {cat.description}
+                            </p>
+                          )}
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-stone-500">{cat.slug}</td>
+                        <td className="p-3 text-center font-bold">
+                          <span className="px-2.5 py-0.5 bg-stone-100 rounded-full text-[10px] text-stone-700 font-bold">
+                            {cat.count || 0}
+                          </span>
+                        </td>
+                        <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCategory({ ...cat })}
+                            className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold rounded-lg text-[10px] transition cursor-pointer"
+                          >
+                            ✏️ Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteCategory(cat)}
+                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold rounded-lg text-[10px] transition border border-rose-100 cursor-pointer"
+                          >
+                            🗑️ Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
@@ -601,14 +604,10 @@ export default function CategoryManager({
         </div>
       </div>
 
-      {/* =================================================================== */}
-      {/* ⚠️ DELETE CONFIRMATION POPUP MODAL (PERMITTED DELETION)             */}
-      {/* =================================================================== */}
+      {/* DELETE CONFIRMATION MODAL */}
       {deleteModal.show && deleteModal.category && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative">
-
-            {/* Top Close Cross Button */}
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-stone-200 relative">
             <button
               type="button"
               onClick={() => setDeleteModal({ show: false, category: null, hasChildren: false })}
@@ -618,7 +617,6 @@ export default function CategoryManager({
               ✕
             </button>
 
-            {/* Modal Header */}
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg font-bold shrink-0">
                 ⚠️
@@ -629,18 +627,21 @@ export default function CategoryManager({
               </div>
             </div>
 
-            {/* Modal Body Warning */}
             <div className="p-3.5 bg-rose-50/70 border border-rose-100 rounded-xl text-xs space-y-2 text-stone-700">
               <p>
                 Are you sure you want to delete category:{' '}
-                <strong className="text-[#8A1538] font-bold">&quot;{deleteModal.category.name}&quot;</strong>?
+                <strong className="text-[#8A1538] font-bold">
+                  &quot;{deleteModal.category.name}&quot;
+                </strong>
+                ?
               </p>
 
               {deleteModal.hasChildren ? (
                 <div className="p-2.5 bg-amber-50 text-amber-900 border border-amber-200 rounded-lg text-[11px] font-bold space-y-1">
                   <span>💡 Note for Sub-categories:</span>
                   <p className="font-normal text-[10px]">
-                    This category has sub-categories. Deleting this parent will automatically convert its sub-categories into top-level root categories.
+                    This category has sub-categories. Deleting this parent will automatically convert
+                    its sub-categories into top-level root categories.
                   </p>
                 </div>
               ) : (
@@ -650,20 +651,18 @@ export default function CategoryManager({
               )}
             </div>
 
-            {/* Modal Footer Buttons */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
               <button
                 type="button"
                 onClick={() => setDeleteModal({ show: false, category: null, hasChildren: false })}
-                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition"
+                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Cancel
               </button>
-
               <button
                 type="button"
                 onClick={confirmDeleteCategory}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow transition"
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer"
               >
                 Yes, Delete
               </button>
@@ -672,16 +671,13 @@ export default function CategoryManager({
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* ✏️ EDIT CATEGORY POPUP MODAL                                        */}
-      {/* =================================================================== */}
+      {/* EDIT CATEGORY MODAL */}
       {editingCategory && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl border border-stone-200 relative"
           >
-            {/* Top Close Cross Button */}
             <button
               type="button"
               onClick={() => setEditingCategory(null)}
@@ -719,7 +715,9 @@ export default function CategoryManager({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">Parent Category</label>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  Parent Category
+                </label>
                 <select
                   value={editingCategory.parentId || ''}
                   onChange={(e) =>
@@ -743,14 +741,18 @@ export default function CategoryManager({
                 <textarea
                   rows={2}
                   value={editingCategory.description || ''}
-                  onChange={(e) => setEditingCategory({ ...editingCategory, description: e.target.value })}
+                  onChange={(e) =>
+                    setEditingCategory({ ...editingCategory, description: e.target.value })
+                  }
                   placeholder="e.g. UV400 Protected Luxury Eyewear Collection"
                   className="w-full p-2.5 text-xs border border-stone-300 rounded-xl"
                 ></textarea>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">Thumbnail Image</label>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  Thumbnail Image
+                </label>
                 <input
                   type="file"
                   accept="image/*"
@@ -761,7 +763,7 @@ export default function CategoryManager({
                 <button
                   type="button"
                   onClick={() => editImageInputRef.current?.click()}
-                  className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold rounded-xl transition"
+                  className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold rounded-xl transition cursor-pointer"
                 >
                   Change Image
                 </button>
@@ -772,13 +774,13 @@ export default function CategoryManager({
               <button
                 type="button"
                 onClick={() => setEditingCategory(null)}
-                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition"
+                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold rounded-xl shadow transition"
+                className="px-5 py-2 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer"
               >
                 Save Changes
               </button>

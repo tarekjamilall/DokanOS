@@ -236,3 +236,46 @@ export async function installThemeToStoreAction(storeId: string, themeId: string
 
   return { success: true, doc: updated, themeName: theme.name };
 }
+
+/* =========================================================
+ * ৫. গ্লোবাল নোটিশ বোর্ড লোড ও সেভ (GlobalSettings)
+ * ========================================================= */
+export async function getGlobalNoticeAction() {
+  const payload = await requireSuperAdmin();
+  const doc: any = await payload.findGlobal({
+    slug: 'global-settings',
+    overrideAccess: true,
+  });
+  return {
+    broadcastNotice: doc?.broadcastNotice || '',
+    noticeActive: doc?.noticeActive !== false,
+  };
+}
+
+export async function saveGlobalNoticeAction(input: {
+  broadcastNotice: string;
+  noticeActive: boolean;
+}) {
+  const payload = await getPayload({ config: configPromise });
+  const headersList = await headers();
+  const { user } = await payload.auth({ headers: headersList });
+  if (!user || user.role !== 'super-admin') {
+    throw new Error('Unauthorized: Super Admin privileges required.');
+  }
+
+  const updated: any = await payload.updateGlobal({
+    slug: 'global-settings',
+    data: {
+      broadcastNotice: input.broadcastNotice.trim(),
+      noticeActive: Boolean(input.noticeActive),
+      updatedBy: String(user.email || 'Super Admin'),
+    },
+    overrideAccess: true,
+  });
+
+  return {
+    success: true,
+    broadcastNotice: updated?.broadcastNotice || '',
+    noticeActive: Boolean(updated?.noticeActive),
+  };
+}

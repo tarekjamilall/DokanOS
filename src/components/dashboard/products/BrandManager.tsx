@@ -15,6 +15,7 @@ type Brand = {
 
 type BrandManagerProps = {
   initialBrands?: Brand[];
+  domain?: string;
   onBrandChange?: (brands: Brand[]) => void;
 };
 
@@ -33,7 +34,7 @@ function bnToEnSlug(text: string): string {
     'ড়': 'r', 'ঢ়': 'rh', 'য়': 'y', 'ৎ': 't', 'ং': 'ng', 'ঃ': 'h', 'ঁ': '',
     'া': 'a', 'ি': 'i', 'ী': 'ee', 'ু': 'u', 'ূ': 'oo', 'ৃ': 'ri',
     'ে': 'e', 'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou', '্': '',
-    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9'
+    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
   };
 
   let converted = '';
@@ -52,42 +53,11 @@ function bnToEnSlug(text: string): string {
 
 export default function BrandManager({
   initialBrands = [],
+  domain = '',
   onBrandChange,
 }: BrandManagerProps) {
-  // Brand List State
-  const [brands, setBrands] = useState<Brand[]>(
-    initialBrands.length > 0
-      ? initialBrands
-      : [
-          {
-            id: 'brand-1',
-            name: 'Ray-Ban',
-            slug: 'ray-ban',
-            website: 'https://www.ray-ban.com',
-            description: 'Iconic Luxury Eyewear & Polarized Sunglasses',
-            isFeatured: true,
-            productCount: 18,
-          },
-          {
-            id: 'brand-2',
-            name: 'Rolex',
-            slug: 'rolex',
-            website: 'https://www.rolex.com',
-            description: 'Swiss Luxury Timepieces & Wristwatches',
-            isFeatured: true,
-            productCount: 12,
-          },
-          {
-            id: 'brand-3',
-            name: 'Nike',
-            slug: 'nike',
-            website: 'https://www.nike.com',
-            description: 'Premium Sportswear & Designer Footwear',
-            isFeatured: false,
-            productCount: 35,
-          },
-        ]
-  );
+  const [brands, setBrands] = useState<Brand[]>(initialBrands);
+  const [loading, setLoading] = useState(false);
 
   // Form States for Adding Brand
   const [name, setName] = useState('');
@@ -101,10 +71,8 @@ export default function BrandManager({
   // Search Query
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Edit Modal State
+  // Edit & Delete Modal States
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
-
-  // Delete Confirmation Modal State
   const [deleteModal, setDeleteModal] = useState<{
     show: boolean;
     brand: Brand | null;
@@ -118,7 +86,11 @@ export default function BrandManager({
   const editLogoInputRef = useRef<HTMLInputElement>(null);
 
   // Toast State
-  const [toast, setToast] = useState<{ show: boolean; msg: string; type: 'success' | 'error' | 'info' }>({
+  const [toast, setToast] = useState<{
+    show: boolean;
+    msg: string;
+    type: 'success' | 'error' | 'info';
+  }>({
     show: false,
     msg: '',
     type: 'success',
@@ -128,6 +100,26 @@ export default function BrandManager({
     setToast({ show: true, msg, type });
     setTimeout(() => setToast({ show: false, msg: '', type: 'success' }), 3500);
   };
+
+  // Load brands from database when domain is provided
+  useEffect(() => {
+    if (!domain) return;
+    const loadBrands = async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/merchant/brands?domain=${encodeURIComponent(domain)}`);
+        const data = await res.json();
+        if (res.ok && data.success && Array.isArray(data.brands)) {
+          setBrands(data.brands);
+        }
+      } catch {
+        // keep initialBrands fallback
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadBrands();
+  }, [domain]);
 
   // Auto-generate Romanized Slug for New Brand
   useEffect(() => {
@@ -163,7 +155,6 @@ export default function BrandManager({
   };
 
   // Add Brand Handler
-  // ➕ Add Brand Handler (Steps 103 & 104)
   const handleAddBrand = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -183,6 +174,7 @@ export default function BrandManager({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          domain,
           name: name.trim(),
           slug: finalSlug,
           website: website.trim(),
@@ -200,7 +192,6 @@ export default function BrandManager({
         setBrands(updated);
         if (onBrandChange) onBrandChange(updated);
 
-        // Reset Form
         setName('');
         setSlug('');
         setIsCustomSlug(false);
@@ -212,7 +203,7 @@ export default function BrandManager({
       } else {
         showToast(data.error || 'Failed to add brand.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Network error! Please try again.', 'error');
     }
   };
@@ -225,32 +216,67 @@ export default function BrandManager({
     });
   };
 
-  // Confirm Delete Action
-  const confirmDeleteBrand = () => {
+  // Confirm Delete Action (Database Sync)
+  const confirmDeleteBrand = async () => {
     if (!deleteModal.brand) return;
-
     const targetId = deleteModal.brand.id;
-    const updated = brands.filter((b) => b.id !== targetId);
 
-    setBrands(updated);
-    if (onBrandChange) onBrandChange(updated);
-    
-    setDeleteModal({ show: false, brand: null });
-    showToast('Brand deleted successfully.', 'success');
+    try {
+      const res = await fetch(
+        `/api/merchant/brands?id=${encodeURIComponent(targetId)}&domain=${encodeURIComponent(domain)}`,
+        { method: 'DELETE' }
+      );
+
+      if (res.ok) {
+        const updated = brands.filter((b) => b.id !== targetId);
+        setBrands(updated);
+        if (onBrandChange) onBrandChange(updated);
+        showToast('Brand deleted successfully.', 'success');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'Failed to delete brand.', 'error');
+      }
+    } catch {
+      showToast('Network error! Please try again.', 'error');
+    } finally {
+      setDeleteModal({ show: false, brand: null });
+    }
   };
 
-  // Save Quick Edit
-  const handleSaveEdit = (e: React.FormEvent) => {
+  // Save Quick Edit (Database Sync)
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingBrand || !editingBrand.name.trim()) return;
 
-    const updated = brands.map((b) =>
-      b.id === editingBrand.id ? editingBrand : b
-    );
-    setBrands(updated);
-    if (onBrandChange) onBrandChange(updated);
-    setEditingBrand(null);
-    showToast('Brand details updated successfully!', 'success');
+    try {
+      const res = await fetch('/api/merchant/brands', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingBrand.id,
+          domain,
+          name: editingBrand.name.trim(),
+          slug: editingBrand.slug.trim(),
+          description: editingBrand.description || '',
+          logo: editingBrand.logo || '',
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const updated = brands.map((b) =>
+          b.id === editingBrand.id ? { ...editingBrand, ...data.brand } : b
+        );
+        setBrands(updated);
+        if (onBrandChange) onBrandChange(updated);
+        setEditingBrand(null);
+        showToast('Brand details updated successfully!', 'success');
+      } else {
+        showToast(data.error || 'Failed to update brand.', 'error');
+      }
+    } catch {
+      showToast('Network error! Please try again.', 'error');
+    }
   };
 
   // Filtered Brands List
@@ -262,7 +288,6 @@ export default function BrandManager({
 
   return (
     <div className="space-y-6 font-sans text-[#3B3433] relative">
-      
       {/* Toast Notification */}
       {toast.show && (
         <div className="fixed bottom-6 right-6 z-50 animate-bounce">
@@ -296,25 +321,25 @@ export default function BrandManager({
         </div>
         <div className="text-xs font-bold text-stone-600 bg-stone-100 border border-stone-200 px-3.5 py-1.5 rounded-xl self-start sm:self-auto flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Active Brands: <strong className="text-[#8A1538]">{brands.length}</strong></span>
+          <span>
+            Active Brands: <strong className="text-[#8A1538]">{loading ? '...' : brands.length}</strong>
+          </span>
         </div>
       </div>
 
-      {/* 2-Column Layout: Left (Add Brand Form), Right (Brand Directory Table) */}
+      {/* 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* LEFT COLUMN: Add New Brand Form (4 Cols) */}
+        {/* LEFT COLUMN: Add New Brand Form */}
         <div className="lg:col-span-4">
           <form
             onSubmit={handleAddBrand}
-            className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 sticky top-20"
+            className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 lg:sticky lg:top-20"
           >
             <h3 className="font-extrabold text-xs text-stone-900 border-b pb-2 flex items-center justify-between">
               <span>➕ Add New Brand</span>
               <span className="text-[10px] text-[#8A1538] font-mono font-bold">TAXONOMY</span>
             </h3>
 
-            {/* Brand Name */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Brand Name <span className="text-rose-500">*</span>
@@ -329,7 +354,6 @@ export default function BrandManager({
               />
             </div>
 
-            {/* Brand Slug */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-bold text-stone-700">URL Slug</label>
@@ -353,7 +377,6 @@ export default function BrandManager({
               />
             </div>
 
-            {/* Website URL */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Official Website URL
@@ -367,7 +390,6 @@ export default function BrandManager({
               />
             </div>
 
-            {/* Description */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Brand Overview / Tagline
@@ -381,11 +403,8 @@ export default function BrandManager({
               ></textarea>
             </div>
 
-            {/* Logo Upload */}
             <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">
-                Brand Logo
-              </label>
+              <label className="block text-xs font-bold text-stone-700 mb-1">Brand Logo</label>
               <input
                 type="file"
                 accept="image/*"
@@ -417,7 +436,6 @@ export default function BrandManager({
               )}
             </div>
 
-            {/* Star Featured Brand */}
             <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
               <input
                 type="checkbox"
@@ -433,17 +451,15 @@ export default function BrandManager({
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-bold text-xs rounded-xl shadow transition"
+              className="w-full py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-bold text-xs rounded-xl shadow transition cursor-pointer"
             >
               + Create Brand
             </button>
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Brand Directory Table (8 Cols) */}
+        {/* RIGHT COLUMN: Brand Directory Table */}
         <div className="lg:col-span-8 space-y-4">
-          
-          {/* Search Toolbar */}
           <div className="bg-white p-3.5 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3">
             <div className="relative flex-1">
               <input
@@ -457,7 +473,6 @@ export default function BrandManager({
             </div>
           </div>
 
-          {/* Table Container */}
           <div className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -465,7 +480,7 @@ export default function BrandManager({
                   <tr className="bg-[#1E1D1E] text-white font-extrabold uppercase text-[10px] tracking-wider">
                     <th className="p-3.5 w-14 text-center">Logo</th>
                     <th className="p-3.5">Brand Name</th>
-                    <th className="p-3.5">Slug & Website</th>
+                    <th className="p-3.5">Slug &amp; Website</th>
                     <th className="p-3.5 text-center">Featured</th>
                     <th className="p-3.5 text-center">Products</th>
                     <th className="p-3.5 text-right">Actions</th>
@@ -475,7 +490,7 @@ export default function BrandManager({
                   {filteredBrands.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-stone-400 font-bold">
-                        No brands match your search query.
+                        {loading ? 'Loading brands...' : 'No brands match your search query.'}
                       </td>
                     </tr>
                   ) : (
@@ -535,14 +550,14 @@ export default function BrandManager({
                           <button
                             type="button"
                             onClick={() => setEditingBrand({ ...brand })}
-                            className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold rounded-lg text-[10px] transition"
+                            className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold rounded-lg text-[10px] transition cursor-pointer"
                           >
                             ✏️ Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => requestDeleteBrand(brand)}
-                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold rounded-lg text-[10px] transition border border-rose-100"
+                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold rounded-lg text-[10px] transition border border-rose-100 cursor-pointer"
                           >
                             🗑️ Delete
                           </button>
@@ -557,14 +572,10 @@ export default function BrandManager({
         </div>
       </div>
 
-      {/* =================================================================== */}
-      {/* ⚠️ DELETE CONFIRMATION POPUP MODAL (CENTERED WITH CROSS BUTTON)     */}
-      {/* =================================================================== */}
+      {/* DELETE CONFIRMATION MODAL */}
       {deleteModal.show && deleteModal.brand && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative">
-            
-            {/* Top Close Cross Button */}
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-stone-200 relative">
             <button
               type="button"
               onClick={() => setDeleteModal({ show: false, brand: null })}
@@ -574,7 +585,6 @@ export default function BrandManager({
               ✕
             </button>
 
-            {/* Modal Header */}
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg font-bold shrink-0">
                 ⚠️
@@ -585,7 +595,6 @@ export default function BrandManager({
               </div>
             </div>
 
-            {/* Modal Body Warning */}
             <div className="p-3.5 bg-rose-50/70 border border-rose-100 rounded-xl text-xs space-y-2 text-stone-700">
               <p>
                 Are you sure you want to delete brand:{' '}
@@ -596,20 +605,18 @@ export default function BrandManager({
               </p>
             </div>
 
-            {/* Modal Footer Buttons */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
               <button
                 type="button"
                 onClick={() => setDeleteModal({ show: false, brand: null })}
-                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition"
+                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Cancel
               </button>
-
               <button
                 type="button"
                 onClick={confirmDeleteBrand}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow transition"
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer"
               >
                 Yes, Delete
               </button>
@@ -618,16 +625,13 @@ export default function BrandManager({
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* ✏️ EDIT BRAND POPUP MODAL                                           */}
-      {/* =================================================================== */}
+      {/* EDIT BRAND MODAL */}
       {editingBrand && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl border border-stone-200 relative"
           >
-            {/* Top Close Cross Button */}
             <button
               type="button"
               onClick={() => setEditingBrand(null)}
@@ -698,7 +702,7 @@ export default function BrandManager({
                 <button
                   type="button"
                   onClick={() => editLogoInputRef.current?.click()}
-                  className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold rounded-xl transition"
+                  className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold rounded-xl transition cursor-pointer"
                 >
                   Change Logo
                 </button>
@@ -722,13 +726,13 @@ export default function BrandManager({
               <button
                 type="button"
                 onClick={() => setEditingBrand(null)}
-                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition"
+                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold rounded-xl shadow transition"
+                className="px-5 py-2 bg-[#8A1538] hover:bg-rose-900 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer"
               >
                 Save Changes
               </button>

@@ -34,7 +34,6 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
   const [saving, setSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Available Internal Pages for Dynamic Picker
   const [availablePages, setAvailablePages] = useState<PageOption[]>([
     { id: 'sys-home', title: 'হোমপেজ (Home)', slug: '/' },
     { id: 'sys-shop', title: 'সব প্রোডাক্ট ক্যাটালগ (Shop)', slug: '/#products' },
@@ -45,8 +44,8 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     { id: 'sys-return', title: 'রিটার্ন ও রিফান্ড নীতি (Return Policy)', slug: '/return-refund-policy' },
   ]);
 
-  // Theme Settings State
   const [theme, setTheme] = useState({
+    siteTitle: '',
     brandLogo: '',
     favicon: '',
     primaryColor: '#8A1538',
@@ -63,6 +62,7 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
     ] as HeaderLink[],
     showSearchBar: true,
     showCartIcon: true,
+    showTrackOrder: true,
     helplinePhone: '01700000000',
     stickyHeader: true,
     footerAboutText: 'আমরা প্রিমিয়াম মানের পণ্য এবং সেরা কাস্টমার সার্ভিস প্রদান করতে প্রতিশ্রুতিবদ্ধ।',
@@ -119,11 +119,11 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
 
       const data = await res.json();
       if (res.ok && data.success) {
-        showToast('🎉 নেভিগেশন ও গ্লোবাল থিম সেটিং সফলভাবে সেভ হয়েছে!');
+        showToast('🎉 নেভিগেশন, ব্র্যান্ডিং ও হেডার/ফুটার সেটিংস সফলভাবে সেভ হয়েছে!');
       } else {
-        showToast('⚠️ সেটিং সেভ করতে সমস্যা হয়েছে!');
+        showToast(data.error || '⚠️ সেটিং সেভ করতে সমস্যা হয়েছে!');
       }
-    } catch (err) {
+    } catch {
       showToast('⚠️ নেটওয়ার্ক এরর!');
     } finally {
       setSaving(false);
@@ -179,13 +179,13 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
       <div className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-black text-[#3B3433]">🧭 Global Site & Page Builder Suite</h2>
+            <h2 className="text-base font-black text-[#3B3433]">🧭 Global Site &amp; Page Builder Suite</h2>
             <span className="text-[9px] bg-[#8A1538] text-white font-extrabold px-2 py-0.5 rounded-full uppercase">
               V2.0 LIVE
             </span>
           </div>
           <p className="text-[11px] text-stone-400 font-mono mt-0.5">
-            Manage Navigation, Branding, Header/Footer & Flexible Section Block Builder
+            Manage Navigation, Favicon, Branding, Header/Footer &amp; Flexible Section Block Builder
           </p>
         </div>
 
@@ -193,7 +193,7 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
           type="button"
           disabled={saving}
           onClick={handleSaveTheme}
-          className="px-5 py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-extrabold text-xs rounded-xl shadow transition cursor-pointer"
+          className="px-5 py-2.5 bg-[#8A1538] hover:bg-rose-900 text-white font-extrabold text-xs rounded-xl shadow transition cursor-pointer disabled:opacity-60"
         >
           {saving ? 'সেভ হচ্ছে...' : '💾 সেটিং সেভ ও পাবলিশ করুন'}
         </button>
@@ -203,10 +203,10 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
       <div className="bg-white p-2 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center gap-1.5 overflow-x-auto text-xs font-bold">
         {[
           { id: 'header', label: '🧭 ১. হেডার ও নেভিগেশন' },
-          { id: 'branding', label: '🎨 ২. ব্র্যান্ডিং ও কালার' },
-          { id: 'footer', label: '📌 ৩. ফুটার সেটিং' },
+          { id: 'branding', label: '🎨 ২. ব্র্যান্ডিং, টাইটেল ও ফেভিকন' },
+          { id: 'footer', label: '📌 ৩. ফুটার ও সোশাল সেটিং' },
           { id: 'css', label: '💻 ৪. কাস্টম সিএসএস' },
-          { id: 'blocks', label: '🧩 ৫. পেজ সেকশন ব্লক বিল্ডার (Block Builder)' },
+          { id: 'blocks', label: '🧩 ৫. পেজ সেকশন ব্লক বিল্ডার' },
         ].map((tabItem) => (
           <button
             key={tabItem.id}
@@ -226,15 +226,77 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
       {/* SUB-TAB 1: HEADER & NAVIGATION */}
       {subTab === 'header' && (
         <div className="space-y-6">
+          {/* Announcement Bar Settings */}
+          <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 text-xs font-bold">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-extrabold text-sm text-stone-900">📢 টপ অ্যানাউন্সমেন্ট বার (Announcement Bar)</h3>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={theme.showAnnouncement}
+                  onChange={(e) => setTheme({ ...theme, showAnnouncement: e.target.checked })}
+                  className="accent-[#8A1538] w-4 h-4"
+                />
+                <span>দেখানো হবে</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              <div className="md:col-span-6">
+                <label className="block text-stone-700 mb-1">অ্যানাউন্সমেন্ট টেক্সট</label>
+                <input
+                  type="text"
+                  value={theme.announcementText}
+                  onChange={(e) => setTheme({ ...theme, announcementText: e.target.value })}
+                  className="w-full px-3.5 py-2 border border-stone-300 rounded-xl"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-stone-700 mb-1">ব্যাকগ্রাউন্ড কালার</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={theme.announcementBg}
+                    onChange={(e) => setTheme({ ...theme, announcementBg: e.target.value })}
+                    className="w-9 h-9 rounded-lg border-0 p-0 cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={theme.announcementBg}
+                    onChange={(e) => setTheme({ ...theme, announcementBg: e.target.value })}
+                    className="w-full px-2.5 py-2 border border-stone-300 rounded-xl font-mono"
+                  />
+                </div>
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-stone-700 mb-1">টেক্সট কালার</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={theme.announcementTextColor}
+                    onChange={(e) => setTheme({ ...theme, announcementTextColor: e.target.value })}
+                    className="w-9 h-9 rounded-lg border-0 p-0 cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={theme.announcementTextColor}
+                    onChange={(e) => setTheme({ ...theme, announcementTextColor: e.target.value })}
+                    className="w-full px-2.5 py-2 border border-stone-300 rounded-xl font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Header Layout & Feature Toggles */}
           <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
             <h3 className="font-extrabold text-sm text-stone-900 border-b pb-3">
-              📐 হেডার লেআউট স্টাইল (Header Layout Style)
+              📐 হেডার লেআউট ও ফিচার কন্ট্রোল
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {[
-                { id: 'layout-1', title: 'Layout 1: Standard Left-Logo', desc: 'টপ নোটিশ বার, বাঁপাশে লোগো, সার্চ বার ও রাইট অ্যাকশন বাটন।' },
-                { id: 'layout-2', title: 'Layout 2: Centered Logo Multi-Tier', desc: 'মাঝে বড় ব্র্যান্ড লোগো এবং নিচে ক্যাটাগরি নেভিগেশন লিংক বার।' },
-                { id: 'layout-3', title: 'Layout 3: Minimalist Compact', desc: 'ক্লিন মিনিমাল লেআউট উইথ কুইক কন্টাক্ট বাটন।' },
+                { id: 'layout-1', title: 'Layout 1: Standard Left-Logo', desc: 'বাঁপাশে লোগো, মাঝে মেনু পিল, ডানে সার্চ ও কার্ট বাটন।' },
+                { id: 'layout-2', title: 'Layout 2: Centered Logo Multi-Tier', desc: 'মাঝে বড় ব্র্যান্ড লোগো এবং নিচে নেভিগেশন লিংক বার।' },
+                { id: 'layout-3', title: 'Layout 3: Minimalist Compact', desc: 'ক্লিন মিনিমাল হেডার ও হেল্পলাইন বাটন।' },
               ].map((layout) => (
                 <div
                   key={layout.id}
@@ -257,8 +319,48 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
                 </div>
               ))}
             </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs font-bold">
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={theme.stickyHeader}
+                  onChange={(e) => setTheme({ ...theme, stickyHeader: e.target.checked })}
+                  className="accent-[#8A1538]"
+                />
+                <span>📌 Sticky Header</span>
+              </label>
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={theme.showSearchBar}
+                  onChange={(e) => setTheme({ ...theme, showSearchBar: e.target.checked })}
+                  className="accent-[#8A1538]"
+                />
+                <span>🔍 Search Icon</span>
+              </label>
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={theme.showCartIcon}
+                  onChange={(e) => setTheme({ ...theme, showCartIcon: e.target.checked })}
+                  className="accent-[#8A1538]"
+                />
+                <span>🛒 Cart Button</span>
+              </label>
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={theme.showTrackOrder}
+                  onChange={(e) => setTheme({ ...theme, showTrackOrder: e.target.checked })}
+                  className="accent-[#8A1538]"
+                />
+                <span>🚚 Track Order</span>
+              </label>
+            </div>
           </div>
 
+          {/* Navigation Menu Builder */}
           <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
@@ -364,13 +466,27 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
         </div>
       )}
 
-      {/* SUB-TAB 2: BRANDING */}
+      {/* SUB-TAB 2: BRANDING, SITE TITLE & FAVICON */}
       {subTab === 'branding' && (
         <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-6">
-          <h3 className="font-extrabold text-sm text-stone-900 border-b pb-3">🎨 ব্র্যান্ডিং ও কালার প্যালেট</h3>
+          <h3 className="font-extrabold text-sm text-stone-900 border-b pb-3">
+            🎨 ব্র্যান্ডিং, সাইট টাইটেল ও ফেভিকন (Favicon)
+          </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs font-bold">
-            <div className="space-y-3">
+            <div className="space-y-2">
+              <label className="block text-stone-800 font-extrabold">স্টোর টাইটেল (Store / Site Title)</label>
+              <input
+                type="text"
+                value={theme.siteTitle}
+                onChange={(e) => setTheme({ ...theme, siteTitle: e.target.value })}
+                placeholder="যেমন: Aura Luxury Fashion"
+                className="w-full px-3.5 py-2.5 border border-stone-300 rounded-xl text-stone-800"
+              />
+              <p className="text-[10px] text-stone-400">ব্রাউজার ট্যাব এবং স্টোরফ্রন্ট হেডারে এই নাম দেখাবে।</p>
+            </div>
+
+            <div className="space-y-2">
               <label className="block text-stone-800 font-extrabold">স্টোর প্রাইমারি থিম কালার</label>
               <div className="flex items-center gap-3">
                 <input
@@ -390,13 +506,43 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
 
             <div className="space-y-2">
               <label className="block text-stone-800 font-extrabold">ব্র্যান্ড লোগো ইউআরএল (Brand Logo URL)</label>
-              <input
-                type="text"
-                value={theme.brandLogo}
-                onChange={(e) => setTheme({ ...theme, brandLogo: e.target.value })}
-                placeholder="https://..."
-                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl font-mono text-stone-800 text-xs"
-              />
+              <div className="flex items-center gap-3">
+                {theme.brandLogo && (
+                  <img
+                    src={theme.brandLogo}
+                    alt="Brand Logo"
+                    className="w-10 h-10 rounded-xl object-cover border border-stone-200 shrink-0"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={theme.brandLogo}
+                  onChange={(e) => setTheme({ ...theme, brandLogo: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full px-3.5 py-2.5 border border-stone-300 rounded-xl font-mono text-stone-800 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-stone-800 font-extrabold">ফেভিকন আইকন ইউআরএল (Favicon URL)</label>
+              <div className="flex items-center gap-3">
+                {theme.favicon && (
+                  <img
+                    src={theme.favicon}
+                    alt="Favicon Preview"
+                    className="w-9 h-9 rounded-lg object-contain border border-stone-200 p-1 bg-stone-50 shrink-0"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={theme.favicon}
+                  onChange={(e) => setTheme({ ...theme, favicon: e.target.value })}
+                  placeholder="https://.../favicon.png বা .ico"
+                  className="w-full px-3.5 py-2.5 border border-stone-300 rounded-xl font-mono text-stone-800 text-xs"
+                />
+              </div>
+              <p className="text-[10px] text-stone-400">ব্রাউজার ট্যাবের পাশে ছোট আইকন হিসেবে দেখাবে (32x32 বা 64x64 PNG/ICO)।</p>
             </div>
           </div>
         </div>
@@ -404,10 +550,31 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
 
       {/* SUB-TAB 3: FOOTER */}
       {subTab === 'footer' && (
-        <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4 text-xs font-bold">
-          <h3 className="font-extrabold text-sm text-stone-900 border-b pb-3">📌 ফুটার ইনফরমেশন ও সোশাল লিংক</h3>
+        <div className="bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs space-y-5 text-xs font-bold">
+          <div className="flex items-center justify-between border-b pb-3">
+            <h3 className="font-extrabold text-sm text-stone-900">📌 ফুটার ইনফরমেশন, কপিরাইট ও সোশাল লিংক</h3>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={theme.showTrustBadges}
+                onChange={(e) => setTheme({ ...theme, showTrustBadges: e.target.checked })}
+                className="accent-[#8A1538]"
+              />
+              <span>🛡️ পেমেন্ট/ট্রাস্ট ব্যাজ দেখাও</span>
+            </label>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-stone-800 mb-1">ফুটার অ্যাবাউট টেক্সট (About Store)</label>
+              <textarea
+                rows={2}
+                value={theme.footerAboutText}
+                onChange={(e) => setTheme({ ...theme, footerAboutText: e.target.value })}
+                className="w-full p-3 border border-stone-300 rounded-xl"
+              />
+            </div>
+
             <div>
               <label className="block text-stone-800 mb-1">সাপোর্ট ফোন নম্বর</label>
               <input
@@ -425,6 +592,59 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
                 value={theme.supportEmail}
                 onChange={(e) => setTheme({ ...theme, supportEmail: e.target.value })}
                 className="w-full px-3.5 py-2 border border-stone-300 rounded-xl"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-800 mb-1">স্টোরের ঠিকানা (Address)</label>
+              <input
+                type="text"
+                value={theme.address}
+                onChange={(e) => setTheme({ ...theme, address: e.target.value })}
+                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-800 mb-1">কপিরাইট টেক্সট (Copyright Text)</label>
+              <input
+                type="text"
+                value={theme.copyrightText}
+                onChange={(e) => setTheme({ ...theme, copyrightText: e.target.value })}
+                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-800 mb-1">Facebook Page URL</label>
+              <input
+                type="url"
+                value={theme.facebookUrl}
+                onChange={(e) => setTheme({ ...theme, facebookUrl: e.target.value })}
+                placeholder="https://facebook.com/yourpage"
+                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-800 mb-1">Instagram Profile URL</label>
+              <input
+                type="url"
+                value={theme.instagramUrl}
+                onChange={(e) => setTheme({ ...theme, instagramUrl: e.target.value })}
+                placeholder="https://instagram.com/yourstore"
+                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-800 mb-1">YouTube Channel URL</label>
+              <input
+                type="url"
+                value={theme.youtubeUrl}
+                onChange={(e) => setTheme({ ...theme, youtubeUrl: e.target.value })}
+                placeholder="https://youtube.com/@yourchannel"
+                className="w-full px-3.5 py-2 border border-stone-300 rounded-xl font-mono"
               />
             </div>
           </div>
@@ -449,7 +669,7 @@ export default function SiteBuilderTab({ domain = '', activeSubTab = 'header' }:
         </div>
       )}
 
-      {/* SUB-TAB 5: PAGE SECTION BLOCK BUILDER & FLEXIBLE BLANK SECTION */}
+      {/* SUB-TAB 5: PAGE SECTION BLOCK BUILDER */}
       {subTab === 'blocks' && (
         <BlockPageBuilder domain={domain} pageSlug="home" />
       )}

@@ -12,10 +12,10 @@ type Tag = {
 
 type TagManagerProps = {
   initialTags?: Tag[];
+  domain?: string;
   onTagChange?: (tags: Tag[]) => void;
 };
 
-// Bengali to English / Romanized Slug Generator Helper
 function bnToEnSlug(text: string): string {
   if (!text) return '';
   const bnMap: Record<string, string> = {
@@ -44,66 +44,29 @@ function bnToEnSlug(text: string): string {
     .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+\$/g, '');
+    .replace(/^-+|-+$/g, '');
 }
 
 export default function TagManager({
   initialTags = [],
+  domain = '',
   onTagChange,
 }: TagManagerProps) {
-  // Tag List State
-  const [tags, setTags] = useState<Tag[]>(
-    initialTags.length > 0
-      ? initialTags
-      : [
-          {
-            id: 'tag-1',
-            name: 'Summer Collection',
-            slug: 'summer-collection',
-            description: 'Curated lightweight apparel for warm weather',
-            count: 32,
-          },
-          {
-            id: 'tag-2',
-            name: '100% Organic Cotton',
-            slug: '100-organic-cotton',
-            description: 'Eco-friendly breathable luxury fabric',
-            count: 24,
-          },
-          {
-            id: 'tag-3',
-            name: 'Polarized UV400',
-            slug: 'polarized-uv400',
-            description: 'Maximum eye protection luxury sunglasses lens',
-            count: 15,
-          },
-          {
-            id: 'tag-4',
-            name: 'Limited Edition',
-            slug: 'limited-edition',
-            description: 'Exclusive handcrafted seasonal items',
-            count: 8,
-          },
-        ]
-  );
+  const [tags, setTags] = useState<Tag[]>(initialTags);
+  const [loading, setLoading] = useState(false);
 
-  // Form States
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [isCustomSlug, setIsCustomSlug] = useState(false);
   const [description, setDescription] = useState('');
-
-  // Search State
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Modals
   const [editingTag, setEditingTag] = useState<Tag | null>(null);
   const [deleteModal, setDeleteModal] = useState<{ show: boolean; tag: Tag | null }>({
     show: false,
     tag: null,
   });
 
-  // Toast State
   const [toast, setToast] = useState<{ show: boolean; msg: string; type: 'success' | 'error' | 'info' }>({
     show: false,
     msg: '',
@@ -115,15 +78,51 @@ export default function TagManager({
     setTimeout(() => setToast({ show: false, msg: '', type: 'success' }), 3500);
   };
 
-  // Auto-generate Romanized Slug
+  useEffect(() => {
+    const loadTags = async () => {
+      setLoading(true);
+      try {
+        const q = domain ? `?domain=${encodeURIComponent(domain)}` : '';
+        const res = await fetch(`/api/merchant/tags${q}`);
+        const data = await res.json();
+        if (res.ok && data.success && Array.isArray(data.tags)) {
+          setTags(data.tags);
+        }
+      } catch {
+        // keep current
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadTags();
+  }, [domain]);
+
+  const syncTagsToDb = async (updatedTags: Tag[], successMsg: string) => {
+    setTags(updatedTags);
+    if (onTagChange) onTagChange(updatedTags);
+    try {
+      const res = await fetch('/api/merchant/tags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain, tags: updatedTags }),
+      });
+      if (res.ok) {
+        showToast(successMsg, 'success');
+      } else {
+        showToast('ডাটাবেসে সেভ করতে সমস্যা হয়েছে!', 'error');
+      }
+    } catch {
+      showToast('নেটওয়ার্ক এরর!', 'error');
+    }
+  };
+
   useEffect(() => {
     if (!isCustomSlug && name) {
       setSlug(bnToEnSlug(name));
     }
   }, [name, isCustomSlug]);
 
-  // Add Tag
-  const handleAddTag = (e: React.FormEvent) => {
+  const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       showToast('Please enter a valid tag name.', 'error');
@@ -131,7 +130,6 @@ export default function TagManager({
     }
 
     const finalSlug = slug.trim() || bnToEnSlug(name);
-
     if (tags.some((t) => t.slug === finalSlug)) {
       showToast('A tag with this unique slug already exists!', 'error');
       return;
@@ -146,43 +144,29 @@ export default function TagManager({
     };
 
     const updated = [newTagItem, ...tags];
-    setTags(updated);
-    if (onTagChange) onTagChange(updated);
-
     setName('');
     setSlug('');
     setIsCustomSlug(false);
     setDescription('');
-    showToast('✨ New product tag created successfully!', 'success');
+    await syncTagsToDb(updated, '✨ New product tag saved to database!');
   };
 
-  // Confirm Delete Action
-  const confirmDeleteTag = () => {
+  const confirmDeleteTag = async () => {
     if (!deleteModal.tag) return;
-
     const targetId = deleteModal.tag.id;
     const updated = tags.filter((t) => t.id !== targetId);
-
-    setTags(updated);
-    if (onTagChange) onTagChange(updated);
-
     setDeleteModal({ show: false, tag: null });
-    showToast('Tag deleted successfully.', 'success');
+    await syncTagsToDb(updated, 'Tag deleted from database.');
   };
 
-  // Save Quick Edit
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTag || !editingTag.name.trim()) return;
-
     const updated = tags.map((t) => (t.id === editingTag.id ? editingTag : t));
-    setTags(updated);
-    if (onTagChange) onTagChange(updated);
     setEditingTag(null);
-    showToast('Tag updated successfully!', 'success');
+    await syncTagsToDb(updated, 'Tag updated in database!');
   };
 
-  // Filtered List
   const filteredTags = tags.filter(
     (t) =>
       t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -191,7 +175,6 @@ export default function TagManager({
 
   return (
     <div className="space-y-6 font-sans text-[#3B3433] relative">
-      {/* Toast Notification */}
       {toast.show && (
         <div className="fixed bottom-6 right-6 z-50 animate-bounce">
           <div
@@ -209,7 +192,6 @@ export default function TagManager({
         </div>
       )}
 
-      {/* Header Bar */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -224,13 +206,13 @@ export default function TagManager({
         </div>
         <div className="text-xs font-bold text-stone-600 bg-stone-100 border border-stone-200 px-3.5 py-1.5 rounded-xl self-start sm:self-auto flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Active Tags: <strong className="text-[#8A1538]">{tags.length}</strong></span>
+          <span>
+            Active Tags: <strong className="text-[#8A1538]">{loading ? '...' : tags.length}</strong>
+          </span>
         </div>
       </div>
 
-      {/* 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* LEFT COLUMN: Add Tag Form */}
         <div className="lg:col-span-4">
           <form
             onSubmit={handleAddTag}
@@ -241,7 +223,6 @@ export default function TagManager({
               <span className="text-[10px] text-[#8A1538] font-mono font-bold">TAXONOMY</span>
             </h3>
 
-            {/* Tag Name */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
                 Tag Name <span className="text-rose-500">*</span>
@@ -256,7 +237,6 @@ export default function TagManager({
               />
             </div>
 
-            {/* Slug */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-bold text-stone-700">URL Slug</label>
@@ -280,11 +260,8 @@ export default function TagManager({
               />
             </div>
 
-            {/* Description */}
             <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">
-                Tag Description
-              </label>
+              <label className="block text-xs font-bold text-stone-700 mb-1">Tag Description</label>
               <textarea
                 rows={3}
                 value={description}
@@ -303,9 +280,7 @@ export default function TagManager({
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Tags Directory Table */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Search Toolbar */}
           <div className="bg-white p-3.5 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3">
             <div className="relative flex-1">
               <input
@@ -319,7 +294,6 @@ export default function TagManager({
             </div>
           </div>
 
-          {/* Table Container */}
           <div className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -335,7 +309,7 @@ export default function TagManager({
                   {filteredTags.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="p-8 text-center text-stone-400 font-bold">
-                        No tags match your search query.
+                        {loading ? 'Loading tags...' : 'No tags found yet. Create your first tag!'}
                       </td>
                     </tr>
                   ) : (
@@ -351,9 +325,7 @@ export default function TagManager({
                             </p>
                           )}
                         </td>
-                        <td className="p-3 font-mono text-[11px] text-stone-500">
-                          {tag.slug}
-                        </td>
+                        <td className="p-3 font-mono text-[11px] text-stone-500">{tag.slug}</td>
                         <td className="p-3 text-center font-bold">
                           <span className="px-2.5 py-0.5 bg-stone-100 rounded-full text-[10px] text-stone-700 font-bold">
                             {tag.count || 0}
@@ -385,10 +357,9 @@ export default function TagManager({
         </div>
       </div>
 
-      {/* ⚠️ DELETE CONFIRMATION POPUP MODAL */}
       {deleteModal.show && deleteModal.tag && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 relative">
             <button
               type="button"
               onClick={() => setDeleteModal({ show: false, tag: null })}
@@ -396,7 +367,6 @@ export default function TagManager({
             >
               ✕
             </button>
-
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg font-bold shrink-0">
                 ⚠️
@@ -406,17 +376,12 @@ export default function TagManager({
                 <p className="text-[11px] text-stone-400 font-mono">Permanent Tag Removal</p>
               </div>
             </div>
-
             <div className="p-3.5 bg-rose-50/70 border border-rose-100 rounded-xl text-xs space-y-2 text-stone-700">
               <p>
                 Are you sure you want to delete tag:{' '}
                 <strong className="text-[#8A1538] font-bold">&quot;#{deleteModal.tag.name}&quot;</strong>?
               </p>
-              <p className="text-[10px] text-stone-500 font-medium">
-                This action cannot be undone. Products linked to this tag will simply lose this label.
-              </p>
             </div>
-
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
               <button
                 type="button"
@@ -425,7 +390,6 @@ export default function TagManager({
               >
                 Cancel
               </button>
-
               <button
                 type="button"
                 onClick={confirmDeleteTag}
@@ -438,12 +402,11 @@ export default function TagManager({
         </div>
       )}
 
-      {/* ✏️ EDIT TAG POPUP MODAL */}
       {editingTag && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-150 relative"
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200 relative"
           >
             <button
               type="button"
@@ -452,12 +415,10 @@ export default function TagManager({
             >
               ✕
             </button>
-
             <div className="border-b pb-3">
               <h3 className="font-black text-sm text-stone-900">✏️ Quick Edit Tag</h3>
               <p className="text-[10px] text-stone-400 font-mono">Update Tag Keywords</p>
             </div>
-
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">Tag Name</label>
@@ -466,11 +427,9 @@ export default function TagManager({
                   required
                   value={editingTag.name}
                   onChange={(e) => setEditingTag({ ...editingTag, name: e.target.value })}
-                  placeholder="e.g. Summer Collection"
                   className="w-full px-3.5 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-[#8A1538] font-bold"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">URL Slug</label>
                 <input
@@ -480,19 +439,16 @@ export default function TagManager({
                   className="w-full px-3.5 py-2 text-xs border border-stone-300 rounded-xl font-mono text-stone-600"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">Description</label>
                 <textarea
                   rows={2}
                   value={editingTag.description || ''}
                   onChange={(e) => setEditingTag({ ...editingTag, description: e.target.value })}
-                  placeholder="e.g. Curated lightweight apparel for warm weather"
                   className="w-full p-2.5 text-xs border border-stone-300 rounded-xl"
                 ></textarea>
               </div>
             </div>
-
             <div className="flex items-center justify-end gap-2 pt-3 border-t">
               <button
                 type="button"

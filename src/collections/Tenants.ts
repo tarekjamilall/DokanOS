@@ -63,6 +63,13 @@ export const Tenants: CollectionConfig = {
           data.supportEmail = undefined;
         }
 
+        if (typeof data.contactReceivingEmail === 'string') {
+          const cleanedContactEmail = data.contactReceivingEmail.trim().toLowerCase();
+          data.contactReceivingEmail = cleanedContactEmail ? cleanedContactEmail : undefined;
+        } else if (data.contactReceivingEmail === null) {
+          data.contactReceivingEmail = undefined;
+        }
+
         if (typeof data.merchantEmail === 'string') {
           data.merchantEmail = data.merchantEmail.trim().toLowerCase();
         }
@@ -262,12 +269,25 @@ export const Tenants: CollectionConfig = {
                   : 'সঠিক ইমেইল অ্যাড্রেস লিখুন অথবা ফাঁকা রাখুন।';
               },
             },
+            {
+              name: 'contactReceivingEmail',
+              type: 'text',
+              label: 'Contact Form Receiving Email (Optional)',
+              validate: (val: any) => {
+                if (!val || typeof val !== 'string' || !val.trim()) return true;
+                return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())
+                  ? true
+                  : 'সঠিক ইমেইল অ্যাড্রেস লিখুন অথবা ফাঁকা রাখুন।';
+              },
+            },
             { name: 'address', type: 'text', label: 'Store Address' },
             { name: 'copyrightText', type: 'text', label: 'Footer Copyright Text' },
             { name: 'facebookUrl', type: 'text', label: 'Facebook Page URL' },
             { name: 'instagramUrl', type: 'text', label: 'Instagram Profile URL' },
             { name: 'youtubeUrl', type: 'text', label: 'YouTube Channel URL' },
             { name: 'showTrustBadges', type: 'checkbox', defaultValue: true, label: 'Show Trust Badges' },
+            { name: 'maintenanceMode', type: 'checkbox', defaultValue: false, label: 'Maintenance Mode (Storefront Offline)' },
+            { name: 'showTrackOrder', type: 'checkbox', defaultValue: true, label: 'Show Track Order Page' },
             { name: 'customCss', type: 'textarea', label: 'Custom CSS Styles' },
             { name: 'customScripts', type: 'textarea', label: 'Custom Header Scripts' },
             { name: 'metaPixelId', type: 'text', label: 'Meta (Facebook) Pixel ID' },
@@ -281,6 +301,11 @@ export const Tenants: CollectionConfig = {
               access: { update: superAdminOnlyUpdate },
             },
             { name: 'headerLinks', type: 'json', label: 'Header Navigation Links' },
+            { name: 'productTags', type: 'json', label: 'Product Tags' },
+            { name: 'productAttributes', type: 'json', label: 'Product Attributes' },
+            { name: 'headerFooterConfig', type: 'json', label: 'Header & Footer Config' },
+            { name: 'shippingZones', type: 'json', label: 'Delivery & Shipping Zones' },
+            { name: 'paymentMethods', type: 'json', label: 'Store Payment Methods (COD / MFS)' },
           ],
         },
         {
@@ -328,6 +353,24 @@ export const Tenants: CollectionConfig = {
               type: 'row',
               fields: [
                 {
+                  name: 'expiryDate',
+                  type: 'date',
+                  label: 'Subscription Expiry Date',
+                  access: { update: superAdminOnlyUpdate },
+                },
+                {
+                  name: 'gracePeriodDays',
+                  type: 'number',
+                  defaultValue: 3,
+                  label: 'Grace Period (Days)',
+                  access: { update: superAdminOnlyUpdate },
+                },
+              ],
+            },
+            {
+              type: 'row',
+              fields: [
+                {
                   name: 'customBillingAmount',
                   type: 'number',
                   label: 'Custom Billing Amount (BDT)',
@@ -341,6 +384,31 @@ export const Tenants: CollectionConfig = {
                 },
               ],
             },
+            {
+              type: 'row',
+              fields: [
+                {
+                  name: 'paidAmount',
+                  type: 'number',
+                  defaultValue: 0,
+                  label: 'Total Paid (BDT)',
+                  access: { update: superAdminOnlyUpdate },
+                },
+                {
+                  name: 'dueAmount',
+                  type: 'number',
+                  defaultValue: 0,
+                  label: 'Total Due (BDT)',
+                  access: { update: superAdminOnlyUpdate },
+                },
+              ],
+            },
+            {
+              name: 'billingHistory',
+              type: 'json',
+              label: 'Billing & Payment Ledger',
+              access: { update: superAdminOnlyUpdate },
+            },
           ],
         },
       ],
@@ -352,6 +420,7 @@ export const Tenants: CollectionConfig = {
         { label: 'Active', value: 'active' },
         { label: 'Free Trial', value: 'trial' },
         { label: 'Suspended', value: 'suspended' },
+        { label: 'Expired', value: 'expired' },
       ],
       defaultValue: 'active',
       admin: { position: 'sidebar' },
@@ -364,6 +433,19 @@ export const Tenants: CollectionConfig = {
       fields: [
         { name: 'productLimit', type: 'number' },
         { name: 'storageLimitMB', type: 'number' },
+      ],
+    },
+    {
+      name: 'metrics',
+      type: 'group',
+      admin: { position: 'sidebar' },
+      access: { update: superAdminOnlyUpdate },
+      fields: [
+        { name: 'productCount', type: 'number', defaultValue: 0 },
+        { name: 'orderCount', type: 'number', defaultValue: 0 },
+        { name: 'revenueBDT', type: 'number', defaultValue: 0 },
+        { name: 'storageMB', type: 'number', defaultValue: 0 },
+        { name: 'lastSyncedAt', type: 'date' },
       ],
     },
   ],

@@ -14,13 +14,22 @@ import {
   Eye,
   X,
   Sparkles,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { provisionNewTenantStore } from '@/app/actions/store-provision';
 import {
   getPlatformDomainsAction,
   getSubscriptionPlansAction,
 } from '@/app/actions/platform-admin-actions';
-import { THEME_REGISTRY } from '@/data/templates/theme-registry';
+import { THEME_REGISTRY, SectionBlock } from '@/data/templates/theme-registry';
+import { StoreHeader, StoreFooter } from '@/components/storefront/blocks/StoreHeaderFooter';
+import HeroSections from '@/components/storefront/blocks/HeroSections';
+import CategorySections from '@/components/storefront/blocks/CategorySections';
+import ProductGridSections from '@/components/storefront/blocks/ProductGridSections';
+import PromoDealSections from '@/components/storefront/blocks/PromoDealSections';
+import ReviewsSections from '@/components/storefront/blocks/ReviewsSections';
+import TrustBadgeSections from '@/components/storefront/blocks/TrustBadgeSections';
 
 const MAIN_THEMES = ['template-01', 'template-02', 'template-03', 'template-04', 'template-05']
   .map((id) => THEME_REGISTRY[id])
@@ -36,6 +45,7 @@ export default function NewStoreWizardPage() {
   const [rootDomains, setRootDomains] = useState<string[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
   const [previewThemeId, setPreviewThemeId] = useState<string | null>(null);
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
 
   const [formData, setFormData] = useState({
     name: '',
@@ -116,13 +126,41 @@ export default function NewStoreWizardPage() {
     }
   };
 
+  const renderOriginalHomeBlock = (block: SectionBlock) => {
+    const commonProps = {
+      block,
+      isEditorMode: false,
+      selectedElKey: null,
+      onNavigatePage: () => {},
+    };
+    switch (block.type) {
+      case 'hero_slider':
+      case 'hero_banner':
+        return <HeroSections {...commonProps} />;
+      case 'taxonomy_loop':
+      case 'category_grid':
+        return <CategorySections {...commonProps} />;
+      case 'product_grid':
+        return <ProductGridSections {...commonProps} />;
+      case 'flash_sale':
+      case 'promo_banner':
+      case 'deal_spotlight':
+      case 'editorial_showcase':
+        return <PromoDealSections {...commonProps} />;
+      case 'reviews_social':
+        return <ReviewsSections {...commonProps} />;
+      case 'trust_badges':
+        return <TrustBadgeSections {...commonProps} />;
+      default:
+        return null;
+    }
+  };
+
   const previewHost = formData.customDomain.trim()
     ? formData.customDomain.trim().toLowerCase()
     : `${formData.slug || 'store'}.${formData.rootDomain || 'yourdomain.com'}`;
 
   const previewTheme = previewThemeId ? THEME_REGISTRY[previewThemeId] : null;
-  const previewHero = previewTheme?.pages.home?.[0];
-  const previewHeroImg = previewHero?.settings?.slides?.[0]?.desktop_img;
 
   return (
     <div className="min-h-screen w-full bg-[#f7f6f9] text-[#282433] flex flex-col font-sans">
@@ -453,7 +491,9 @@ export default function NewStoreWizardPage() {
               {MAIN_THEMES.map((t) => {
                 const isSelected = formData.selectedThemeId === t.id;
                 const heroBlock = t.pages.home?.[0];
-                const heroImg = heroBlock?.settings?.slides?.[0]?.desktop_img;
+                const heroImg =
+                  heroBlock?.settings?.hero_img ||
+                  heroBlock?.settings?.slides?.[0]?.desktop_img;
 
                 return (
                   <div
@@ -478,6 +518,7 @@ export default function NewStoreWizardPage() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setPreviewViewport('desktop');
                             setPreviewThemeId(t.id);
                           }}
                           className="px-2.5 py-1 rounded-lg bg-white/95 hover:bg-white text-[10px] font-extrabold text-[#42216b] flex items-center gap-1 shadow-xs cursor-pointer"
@@ -546,15 +587,41 @@ export default function NewStoreWizardPage() {
         )}
       </main>
 
-      {/* ফুল-স্ক্রিন থিম প্রিভিউ মোডাল */}
+      {/* আসল স্টোরফ্রন্ট হোমপেজ প্রিভিউ মোডাল */}
       {previewTheme && (
         <div className="fixed inset-0 z-50 bg-black/75 flex flex-col">
           <div className="h-14 bg-white border-b border-[#ece9f0] px-6 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-extrabold text-[#42216b]">
-                {previewTheme.code} · {previewTheme.name} — ফুল প্রিভিউ
-              </span>
+            <span className="text-xs font-extrabold text-[#42216b]">
+              {previewTheme.code} · {previewTheme.name} — Original Homepage Preview
+            </span>
+
+            <div className="flex items-center gap-1 bg-[#f0ecf6]/70 p-1 rounded-xl border border-[#ece9f0]">
+              <button
+                type="button"
+                onClick={() => setPreviewViewport('desktop')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                  previewViewport === 'desktop'
+                    ? 'bg-[#42216b] text-[#b8e637]'
+                    : 'text-[#898493] hover:text-[#282433]'
+                }`}
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span>Desktop</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewViewport('mobile')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                  previewViewport === 'mobile'
+                    ? 'bg-[#42216b] text-[#b8e637]'
+                    : 'text-[#898493] hover:text-[#282433]'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Mobile</span>
+              </button>
             </div>
+
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -576,56 +643,40 @@ export default function NewStoreWizardPage() {
             </div>
           </div>
 
-          <div
-            data-theme={previewTheme.id}
-            className="flex-1 overflow-y-auto aura-canvas p-6 md:p-10 space-y-8"
-          >
-            <div className="max-w-6xl mx-auto space-y-8">
-              <div className="glass-dark text-white rounded-3xl p-8 md:p-12 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-                <div className="md:col-span-7 space-y-4">
-                  <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-amber-200 text-xs font-bold">
-                    {previewHero?.settings?.badge_text || 'এক্সক্লুসিভ কালেকশন'}
-                  </span>
-                  <h2 className="text-3xl font-black">
-                    {previewHero?.settings?.title || previewTheme.name}
-                  </h2>
-                  <p className="text-sm text-white/80">
-                    {previewHero?.settings?.subtitle || previewTheme.description}
-                  </p>
-                  <span className="btn-grad-buy inline-block px-6 py-3 rounded-xl text-xs font-extrabold text-white">
-                    {previewHero?.settings?.button_text || 'এখনই কিনুন'}
-                  </span>
-                </div>
-                <div className="md:col-span-5 h-64 rounded-2xl overflow-hidden border border-white/20 bg-black/20">
-                  {previewHeroImg && (
-                    <img
-                      src={previewHeroImg}
-                      alt={previewTheme.name}
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
+          <div className="flex-1 overflow-y-auto bg-[#e9e6f0] p-4 sm:p-6 flex justify-center">
+            <div
+              data-theme={previewTheme.id}
+              style={
+                {
+                  '--brand': previewTheme.styles.primaryColor,
+                  '--brand-accent': previewTheme.styles.accentColor,
+                } as React.CSSProperties
+              }
+              className={`aura-canvas bg-[#f8fafc] text-slate-900 font-sans flex flex-col justify-between rounded-2xl shadow-2xl overflow-y-auto transition-all duration-200 ${
+                previewViewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full max-w-7xl'
+              }`}
+            >
+              <div>
+                <StoreHeader
+                  storeName={formData.name || previewTheme.name}
+                  cartCount={0}
+                  isEditorMode={false}
+                  onNavigatePage={() => {}}
+                  onOpenCart={() => {}}
+                />
+
+                <main className="space-y-6 sm:space-y-8 py-4 sm:py-6">
+                  {(previewTheme.pages.home || []).map((block: SectionBlock) => {
+                    if (block.status !== 'active') return null;
+                    return <div key={block.id}>{renderOriginalHomeBlock(block)}</div>;
+                  })}
+                </main>
               </div>
 
-              <div className="glass-card rounded-3xl p-6">
-                <h3 className="text-sm font-black text-brand-dark mb-4">স্যাম্পল প্রোডাক্ট গ্রিড</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {[1, 2, 3, 4].map((n) => (
-                    <div key={n} className="bg-white rounded-2xl border border-brand p-3 space-y-2">
-                      <div className="h-32 rounded-xl bg-brand-soft flex items-center justify-center text-xs font-bold text-brand">
-                        Sample Product {n}
-                      </div>
-                      <div className="text-xs font-bold text-brand-dark">প্রিমিয়াম কালেকশন {n}</div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-brand">৳ ১,৪৫০</span>
-                        <span className="btn-grad-buy px-3 py-1 rounded-lg text-[10px] font-bold text-white">
-                          অর্ডার
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <StoreFooter
+                storeName={formData.name || previewTheme.name}
+                onNavigatePage={() => {}}
+              />
             </div>
           </div>
         </div>

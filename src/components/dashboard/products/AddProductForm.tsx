@@ -383,13 +383,18 @@ export default function AddProductForm({
       isFeatured,
     };
 
+    const targetProductId = initialData?.id || initialData?.numericId;
+    const isUpdating = Boolean(isEditMode && targetProductId);
+
     setLoading(true);
     try {
-      const res = await fetch('/api/merchant/products', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payloadBody),
-      });
+      const res = await fetch(
+        isUpdating ? `/api/merchant/products/${targetProductId}` : '/api/merchant/products',
+        {
+          method: isUpdating ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadBody),
+        });
 
       const data = await res.json();
 
@@ -418,10 +423,10 @@ export default function AddProductForm({
           <div className="fixed bottom-6 right-6 z-50 animate-bounce">
             <div
               className={`px-5 py-3.5 rounded-2xl shadow-2xl text-xs font-bold flex items-center gap-3 border text-white ${toast.type === 'success'
-                  ? 'bg-[#8A1538] border-[#8A1538]'
-                  : toast.type === 'error'
-                    ? 'bg-rose-700 border-rose-600'
-                    : 'bg-stone-800 border-stone-700'
+                ? 'bg-[#8A1538] border-[#8A1538]'
+                : toast.type === 'error'
+                  ? 'bg-rose-700 border-rose-600'
+                  : 'bg-stone-800 border-stone-700'
                 }`}
             >
               <span>{toast.type === 'success' ? '✅' : toast.type === 'error' ? '⚠️' : 'ℹ️'}</span>
@@ -599,8 +604,8 @@ export default function AddProductForm({
                       type="button"
                       onClick={() => setActiveDataTab(tab.id as any)}
                       className={`shrink-0 md:w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-left transition ${activeDataTab === tab.id
-                          ? 'bg-white text-[#8A1538] shadow-2xs border border-stone-200'
-                          : 'text-stone-600 hover:bg-stone-100'
+                        ? 'bg-white text-[#8A1538] shadow-2xs border border-stone-200'
+                        : 'text-stone-600 hover:bg-stone-100'
                         }`}
                     >
                       <span>{tab.icon}</span>
@@ -839,8 +844,8 @@ se">
                                   type="button"
                                   onClick={() => toggleAttributeValue(attr.name, val.name)}
                                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition ${isSelected
-                                      ? 'bg-[#8A1538] text-white border-[#8A1538] shadow-2xs'
-                                      : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'
+                                    ? 'bg-[#8A1538] text-white border-[#8A1538] shadow-2xs'
+                                    : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'
                                     }`}
                                 >
                                   {val.code && (

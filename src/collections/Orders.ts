@@ -1,5 +1,6 @@
 // src/collections/Orders.ts
 import type { CollectionConfig } from 'payload';
+import { syncTenantMetrics } from '../lib/tenant/syncTenantMetrics';
 
 export const Orders: CollectionConfig = {
   slug: 'orders',
@@ -30,17 +31,14 @@ export const Orders: CollectionConfig = {
   hooks: {
     beforeChange: [
       ({ data }) => {
-        // Auto-generate Order Number if not present
         if (!data?.orderNumber) {
           data.orderNumber = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
         }
         return data;
       },
     ],
-    // ⚡ Step 15, 16, 17 & 20: স্টক অটো-রিডাকশন আফটার-চেঞ্জ হুক
     afterChange: [
       async ({ doc, operation, req }) => {
-        // শুধুমাত্র নতুন অর্ডার তৈরির সময় স্টক কমবে
         if (operation === 'create' && doc?.items && Array.isArray(doc.items)) {
           const { payload } = req;
 
@@ -51,7 +49,6 @@ export const Orders: CollectionConfig = {
             const orderedQty = item.quantity || 1;
 
             try {
-              // ১. প্রডাক্ট ডাটা ফেচ করা
               const product = await payload.findByID({
                 collection: 'products',
                 id: productId,
@@ -60,13 +57,11 @@ export const Orders: CollectionConfig = {
 
               if (!product) continue;
 
-              // ২. স্টক অটো ট্র্যাকিং চালু থাকলে পরিমাণ কমানো
               if (product.inventory?.manageStock) {
                 const currentStock = product.inventory?.stockQuantity ?? 0;
                 const newStock = Math.max(0, currentStock - orderedQty);
                 const newStatus = newStock === 0 ? 'out_of_stock' : product.inventory?.stockStatus || 'in_stock';
 
-                // ৩. ডাটাবেসে নতুন স্টক আপডেট করা
                 await payload.update({
                   collection: 'products',
                   id: productId,
@@ -84,6 +79,19 @@ export const Orders: CollectionConfig = {
               console.error(`Error updating stock for product ${productId}:`, err);
             }
           }
+        }
+
+        if (doc?.tenant) {
+          await syncTenantMetrics(req.payload, doc.tenant, 'orders');
+        }
+
+        return doc;
+      },
+    ],
+    afterDelete: [
+      async ({ doc, req }) => {
+        if (doc?.tenant) {
+          await syncTenantMetrics(req.payload, doc.tenant, 'orders');
         }
         return doc;
       },
@@ -108,6 +116,16 @@ export const Orders: CollectionConfig = {
       required: true,
       index: true,
       label: 'Merchant Store',
+      admin: {
+        position: 'sidebar',
+      },
+    },
+    {
+      name: 'customer',
+      type: 'relationship',
+      relationTo: 'customers',
+      index: true,
+      label: 'Customer Account (Optional)',
       admin: {
         position: 'sidebar',
       },

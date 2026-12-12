@@ -2,6 +2,7 @@
 import type { CollectionConfig } from 'payload';
 import { revalidateTenantStorefront } from '../lib/cache/revalidate';
 import { checkTenantProductLimit } from '../lib/tenant/checkLimits';
+import { syncTenantMetrics } from '../lib/tenant/syncTenantMetrics';
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -51,9 +52,9 @@ export const Products: CollectionConfig = {
         return data;
       },
     ],
-    // ⚡ প্রোডাক্ট পরিবর্তন হলে কাস্টমার স্টোরফ্রন্ট ক্যাশ রিভ্যালিডেশন
+    // ⚡ প্রোডাক্ট পরিবর্তন হলে কাস্টমার স্টোরফ্রন্ট ক্যাশ রিভ্যালিডেশন ও ইভেন্ট-ড্রিভেন মেট্রিক্স আপডেট
     afterChange: [
-      async ({ doc, req }) => {
+      async ({ doc, operation, req }) => {
         if (doc?.tenant) {
           try {
             let tenantSlug = typeof doc.tenant === 'object' ? doc.tenant.slug : null;
@@ -68,9 +69,20 @@ export const Products: CollectionConfig = {
             if (tenantSlug) {
               await revalidateTenantStorefront(tenantSlug);
             }
+            if (operation === 'create') {
+              await syncTenantMetrics(req.payload, doc.tenant, 'products');
+            }
           } catch (err) {
             console.error('Error triggering revalidation on product change:', err);
           }
+        }
+        return doc;
+      },
+    ],
+    afterDelete: [
+      async ({ doc, req }) => {
+        if (doc?.tenant) {
+          await syncTenantMetrics(req.payload, doc.tenant, 'products');
         }
         return doc;
       },

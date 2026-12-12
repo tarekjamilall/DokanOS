@@ -77,6 +77,10 @@ export interface Config {
     coupons: Coupon;
     plans: Plan;
     'platform-domains': PlatformDomain;
+    customers: Customer;
+    brands: Brand;
+    'audit-logs': AuditLog;
+    'contact-messages': ContactMessage;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -94,6 +98,10 @@ export interface Config {
     coupons: CouponsSelect<false> | CouponsSelect<true>;
     plans: PlansSelect<false> | PlansSelect<true>;
     'platform-domains': PlatformDomainsSelect<false> | PlatformDomainsSelect<true>;
+    customers: CustomersSelect<false> | CustomersSelect<true>;
+    brands: BrandsSelect<false> | BrandsSelect<true>;
+    'audit-logs': AuditLogsSelect<false> | AuditLogsSelect<true>;
+    'contact-messages': ContactMessagesSelect<false> | ContactMessagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -103,8 +111,12 @@ export interface Config {
     defaultIDType: string;
   };
   fallbackLocale: null;
-  globals: {};
-  globalsSelect: {};
+  globals: {
+    'global-settings': GlobalSetting;
+  };
+  globalsSelect: {
+    'global-settings': GlobalSettingsSelect<false> | GlobalSettingsSelect<true>;
+  };
   locale: null;
   widgets: {
     collections: CollectionsWidget;
@@ -201,12 +213,15 @@ export interface Tenant {
   footerAboutText?: string | null;
   supportPhone?: string | null;
   supportEmail?: string | null;
+  contactReceivingEmail?: string | null;
   address?: string | null;
   copyrightText?: string | null;
   facebookUrl?: string | null;
   instagramUrl?: string | null;
   youtubeUrl?: string | null;
   showTrustBadges?: boolean | null;
+  maintenanceMode?: boolean | null;
+  showTrackOrder?: boolean | null;
   customCss?: string | null;
   customScripts?: string | null;
   metaPixelId?: string | null;
@@ -231,6 +246,51 @@ export interface Tenant {
     | number
     | boolean
     | null;
+  productTags?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  productAttributes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  headerFooterConfig?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  shippingZones?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  paymentMethods?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   planRef?: (string | null) | Plan;
   planType: 'starter' | 'business' | 'enterprise' | 'custom';
   subscriptionPlan?: {
@@ -240,12 +300,32 @@ export interface Tenant {
     allowPremiumTemplates?: boolean | null;
   };
   manualAccessUntil?: string | null;
+  expiryDate?: string | null;
+  gracePeriodDays?: number | null;
   customBillingAmount?: number | null;
   customBillingNote?: string | null;
-  status?: ('active' | 'trial' | 'suspended') | null;
+  paidAmount?: number | null;
+  dueAmount?: number | null;
+  billingHistory?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  status?: ('active' | 'trial' | 'suspended' | 'expired') | null;
   customLimits?: {
     productLimit?: number | null;
     storageLimitMB?: number | null;
+  };
+  metrics?: {
+    productCount?: number | null;
+    orderCount?: number | null;
+    revenueBDT?: number | null;
+    storageMB?: number | null;
+    lastSyncedAt?: string | null;
   };
   updatedAt: string;
   createdAt: string;
@@ -355,6 +435,7 @@ export interface Order {
   id: string;
   orderNumber: string;
   tenant: string | Tenant;
+  customer?: (string | null) | Customer;
   customerName: string;
   customerPhone: string;
   deliveryAddress: string;
@@ -378,6 +459,32 @@ export interface Order {
   courierName?: ('steadfast' | 'pathao' | 'paperfly' | 'manual') | null;
   trackingCode?: string | null;
   orderStatus: 'pending' | 'processing' | 'on-hold' | 'completed' | 'cancelled' | 'refunded' | 'failed';
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "customers".
+ */
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  passwordHash: string;
+  tenant: string | Tenant;
+  addresses?:
+    | {
+        label?: string | null;
+        fullAddress: string;
+        area?: string | null;
+        isDefault?: boolean | null;
+        id?: string | null;
+      }[]
+    | null;
+  resetToken?: string | null;
+  resetTokenExpires?: string | null;
+  isActive?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -502,10 +609,12 @@ export interface Media {
 export interface Coupon {
   id: string;
   code: string;
-  discountType: 'percentage' | 'fixed';
+  discountType: 'percentage' | 'fixed' | 'fixed_cart' | 'fixed_product';
   discountValue: number;
   minOrderAmount?: number | null;
   expirationDate?: string | null;
+  applicableProducts?: (string | Product)[] | null;
+  description?: string | null;
   tenant: string | Tenant;
   updatedAt: string;
   createdAt: string;
@@ -521,6 +630,58 @@ export interface PlatformDomain {
   isActive?: boolean | null;
   wildcardVerified?: boolean | null;
   notes?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands".
+ */
+export interface Brand {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+  description?: string | null;
+  tenant: string | Tenant;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-logs".
+ */
+export interface AuditLog {
+  id: string;
+  action: string;
+  actorEmail: string;
+  targetTenant?: (string | null) | Tenant;
+  targetLabel?: string | null;
+  details?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  ipAddress?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contact-messages".
+ */
+export interface ContactMessage {
+  id: string;
+  senderName: string;
+  senderContact: string;
+  subject?: string | null;
+  message: string;
+  status?: ('unread' | 'read' | 'replied') | null;
+  tenant: string | Tenant;
   updatedAt: string;
   createdAt: string;
 }
@@ -587,6 +748,22 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'platform-domains';
         value: string | PlatformDomain;
+      } | null)
+    | ({
+        relationTo: 'customers';
+        value: string | Customer;
+      } | null)
+    | ({
+        relationTo: 'brands';
+        value: string | Brand;
+      } | null)
+    | ({
+        relationTo: 'audit-logs';
+        value: string | AuditLog;
+      } | null)
+    | ({
+        relationTo: 'contact-messages';
+        value: string | ContactMessage;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -683,12 +860,15 @@ export interface TenantsSelect<T extends boolean = true> {
   footerAboutText?: T;
   supportPhone?: T;
   supportEmail?: T;
+  contactReceivingEmail?: T;
   address?: T;
   copyrightText?: T;
   facebookUrl?: T;
   instagramUrl?: T;
   youtubeUrl?: T;
   showTrustBadges?: T;
+  maintenanceMode?: T;
+  showTrackOrder?: T;
   customCss?: T;
   customScripts?: T;
   metaPixelId?: T;
@@ -697,6 +877,11 @@ export interface TenantsSelect<T extends boolean = true> {
   ga4MeasurementId?: T;
   apiTokens?: T;
   headerLinks?: T;
+  productTags?: T;
+  productAttributes?: T;
+  headerFooterConfig?: T;
+  shippingZones?: T;
+  paymentMethods?: T;
   planRef?: T;
   planType?: T;
   subscriptionPlan?:
@@ -708,14 +893,28 @@ export interface TenantsSelect<T extends boolean = true> {
         allowPremiumTemplates?: T;
       };
   manualAccessUntil?: T;
+  expiryDate?: T;
+  gracePeriodDays?: T;
   customBillingAmount?: T;
   customBillingNote?: T;
+  paidAmount?: T;
+  dueAmount?: T;
+  billingHistory?: T;
   status?: T;
   customLimits?:
     | T
     | {
         productLimit?: T;
         storageLimitMB?: T;
+      };
+  metrics?:
+    | T
+    | {
+        productCount?: T;
+        orderCount?: T;
+        revenueBDT?: T;
+        storageMB?: T;
+        lastSyncedAt?: T;
       };
   updatedAt?: T;
   createdAt?: T;
@@ -790,6 +989,7 @@ export interface ProductsSelect<T extends boolean = true> {
 export interface OrdersSelect<T extends boolean = true> {
   orderNumber?: T;
   tenant?: T;
+  customer?: T;
   customerName?: T;
   customerPhone?: T;
   deliveryAddress?: T;
@@ -959,6 +1159,8 @@ export interface CouponsSelect<T extends boolean = true> {
   discountValue?: T;
   minOrderAmount?: T;
   expirationDate?: T;
+  applicableProducts?: T;
+  description?: T;
   tenant?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -992,6 +1194,72 @@ export interface PlatformDomainsSelect<T extends boolean = true> {
   isActive?: T;
   wildcardVerified?: T;
   notes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "customers_select".
+ */
+export interface CustomersSelect<T extends boolean = true> {
+  name?: T;
+  phone?: T;
+  email?: T;
+  passwordHash?: T;
+  tenant?: T;
+  addresses?:
+    | T
+    | {
+        label?: T;
+        fullAddress?: T;
+        area?: T;
+        isDefault?: T;
+        id?: T;
+      };
+  resetToken?: T;
+  resetTokenExpires?: T;
+  isActive?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands_select".
+ */
+export interface BrandsSelect<T extends boolean = true> {
+  name?: T;
+  slug?: T;
+  logoUrl?: T;
+  description?: T;
+  tenant?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-logs_select".
+ */
+export interface AuditLogsSelect<T extends boolean = true> {
+  action?: T;
+  actorEmail?: T;
+  targetTenant?: T;
+  targetLabel?: T;
+  details?: T;
+  ipAddress?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contact-messages_select".
+ */
+export interface ContactMessagesSelect<T extends boolean = true> {
+  senderName?: T;
+  senderContact?: T;
+  subject?: T;
+  message?: T;
+  status?: T;
+  tenant?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -1034,6 +1302,30 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
   batch?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "global-settings".
+ */
+export interface GlobalSetting {
+  id: string;
+  broadcastNotice?: string | null;
+  noticeActive?: boolean | null;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "global-settings_select".
+ */
+export interface GlobalSettingsSelect<T extends boolean = true> {
+  broadcastNotice?: T;
+  noticeActive?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

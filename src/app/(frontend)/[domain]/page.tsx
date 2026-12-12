@@ -6,6 +6,7 @@ import { getPayload } from 'payload';
 import configPromise from '@/payload.config';
 import { getTenantByDomain } from '@/lib/tenant/getTenantByDomain';
 import StorefrontClient from './StorefrontClient';
+import type { Metadata } from 'next';
 
 type Props = {
   params: Promise<{
@@ -16,29 +17,80 @@ type Props = {
   }>;
 };
 
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { domain } = await params;
+  const payload = await getPayload({ config: configPromise });
+  const tenant: any = await getTenantByDomain(payload, domain);
+
+  if (!tenant) {
+    return { title: 'Store Not Found' };
+  }
+
+  return {
+    title: tenant.name || domain.toUpperCase(),
+    description: tenant.footerAboutText || `${tenant.name || domain} Official Online Store`,
+    icons: tenant.favicon ? { icon: tenant.favicon, apple: tenant.favicon } : undefined,
+  };
+}
+
+function isStorePastGracePeriod(tenant: any): boolean {
+  if (tenant.status === 'expired') {
+    if (!tenant.expiryDate) return true;
+    const expiry = new Date(tenant.expiryDate).getTime();
+    const graceDays = Number(tenant.gracePeriodDays ?? 3);
+    const graceEnd = expiry + graceDays * 24 * 60 * 60 * 1000;
+    return Date.now() > graceEnd;
+  }
+  return false;
+}
+
 export default async function TenantStorefrontPage({ params, searchParams }: Props) {
   const { domain } = await params;
   const { category } = await searchParams;
   const payload = await getPayload({ config: configPromise });
 
-  // 🔍 ১. ক্যাশড টেন্যান্ট রেজোলিউশন
   const tenant: any = await getTenantByDomain(payload, domain);
 
-  // 🔒 ২. ডাটাবেসে নিবন্ধিত টেন্যান্ট না থাকলে 404
   if (!tenant) {
     return notFound();
   }
 
-  // 🔒 ৩. টেন্যান্ট একাউন্ট সাসপেন্ডেড হলে স্টোর বন্ধ দেখাবে
-  if (tenant.status === 'suspended') {
+  // ১. সাসপেন্ডেড বা গ্রেস পিরিয়ড পার হওয়া মেয়াদোত্তীর্ণ স্টোর বন্ধ দেখাবে
+  if (tenant.status === 'suspended' || isStorePastGracePeriod(tenant)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-50 font-sans p-4">
-        <div className="max-w-md text-center space-y-3 bg-white p-8 rounded-2xl shadow-sm border border-stone-200">
-          <span className="text-4xl">⚠️</span>
-          <h1 className="text-lg font-black text-stone-900">স্টোরটি সাময়িকভাবে স্থগিত আছে</h1>
-          <p className="text-xs text-stone-500">
-            এই দোকানটির সেবা সাময়িকভাবে বন্ধ রাখা হয়েছে। দোকান মালিককে প্ল্যাটফর্ম অ্যাডমিনের সাথে যোগাযোগ করার অনুরোধ করা হচ্ছে।
+        <div className="max-w-md w-full text-center space-y-3 bg-white p-8 rounded-2xl shadow-sm border border-stone-200">
+          <span className="text-4xl block">⚠️</span>
+          <h1 className="text-lg font-black text-stone-900">
+            {tenant.status === 'suspended'
+              ? 'Store Temporarily Suspended'
+              : 'Store Subscription Expired'}
+          </h1>
+          <p className="text-xs text-stone-500 leading-relaxed">
+            This storefront is currently unavailable. If you are the store owner, please check your merchant dashboard or contact platform support.
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  // ২. মার্চেন্ট মেইনটেন্যান্স মোড চালু রাখলে মেইনটেন্যান্স পেজ দেখাবে
+  if (tenant.maintenanceMode) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white font-sans p-4">
+        <div className="max-w-md w-full text-center space-y-4 bg-slate-900 p-8 rounded-3xl border border-slate-800 shadow-2xl">
+          <span className="text-4xl block">🛠️</span>
+          <h1 className="text-xl font-black tracking-tight">
+            {tenant.name || 'Our Store'} is Under Maintenance
+          </h1>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            We are updating our catalog and improving your shopping experience. Please check back shortly!
+          </p>
+          {tenant.supportPhone && (
+            <p className="text-xs font-semibold text-indigo-400 pt-2">
+              Need urgent help? Call: {tenant.supportPhone}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -47,7 +99,6 @@ export default async function TenantStorefrontPage({ params, searchParams }: Pro
   const tenantTag = `tenant-${tenant.slug || domain}`;
   const activeCat = category || 'all';
 
-  // 📦 ৪. ক্যাশড ক্যাটাগরি ও প্রোডাক্ট লোড (সর্বোচ্চ ১০০ প্রোডাক্ট লিমিটসহ)
   const getCachedStorefrontData = unstable_cache(
     async () => {
       try {

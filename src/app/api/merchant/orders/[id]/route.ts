@@ -2,6 +2,8 @@
 import { NextResponse } from 'next/server';
 import { verifyMerchantAccess } from '@/lib/auth/verifyMerchantAccess';
 
+const RESTORABLE_STATUSES = ['cancelled', 'refunded'];
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -16,15 +18,14 @@ export async function PATCH(
     const body = await request.json();
     const { status, merchantNote, courierName, trackingCode, paymentStatus } = body;
 
-    // অর্ডারটি এই মার্চেন্টের স্টোরের কিনা তা যাচাই করা
-    const existingOrder = await auth.payload.findByID({
+    const existingOrder: any = await auth.payload.findByID({
       collection: 'orders',
       id,
       overrideAccess: true,
     });
 
     if (!existingOrder) {
-      return NextResponse.json({ error: 'অর্ডারটি পাওয়া যায়নি।' }, { status: 404 });
+      return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
     }
 
     const orderTenantId =
@@ -37,16 +38,17 @@ export async function PATCH(
       String(orderTenantId) !== String(auth.tenant?.id)
     ) {
       return NextResponse.json(
-        { error: 'অন্য স্টোরের অর্ডার পরিবর্তন করার অনুমতি নেই।' },
+        { error: 'Unauthorized to modify another store order.' },
         { status: 403 }
       );
     }
 
+    const previousStatus = existingOrder.orderStatus;
     const updateData: any = {};
     if (status) updateData.orderStatus = status;
     if (merchantNote !== undefined) updateData.merchantNote = merchantNote;
     if (courierName) updateData.courierName = courierName;
-    if (trackingCode) updateData.trackingCode = trackingCode;
+    if (trackingCode !== undefined) updateData.trackingCode = trackingCode;
     if (paymentStatus) updateData.paymentStatus = paymentStatus;
 
     const updatedOrder = await auth.payload.update({
@@ -56,15 +58,57 @@ export async function PATCH(
       overrideAccess: true,
     });
 
+    // সক্রিয় স্ট্যাটাস থেকে cancelled/refunded-এ গেলে প্রোডাক্ট স্টক রি-স্টোর
+    const shouldRestoreStock =
+      status &&
+      RESTORABLE_STATUSES.includes(status) &&
+      !RESTORABLE_STATUSES.includes(previousStatus);
+
+    if (shouldRestoreStock && Array.isArray(existingOrder.items)) {
+      for (const item of existingOrder.items) {
+        if (!item.product) continue;
+        const productId = typeof item.product === 'object' ? item.product.id : item.product;
+        const restoreQty = Number(item.quantity) || 1;
+
+        try {
+          const product: any = await auth.payload.findByID({
+            collection: 'products',
+            id: productId,
+            overrideAccess: true,
+          });
+
+          if (product?.inventory?.manageStock) {
+            const currentStock = Number(product.inventory?.stockQuantity ?? 0);
+            const restoredStock = currentStock + restoreQty;
+
+            await auth.payload.update({
+              collection: 'products',
+              id: productId,
+              data: {
+                inventory: {
+                  ...product.inventory,
+                  stockQuantity: restoredStock,
+                  stockStatus: restoredStock > 0 ? 'in_stock' : 'out_of_stock',
+                },
+              },
+              overrideAccess: true,
+            });
+          }
+        } catch (err) {
+          console.error(`Failed to restore stock for product ${productId}:`, err);
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       order: updatedOrder,
-      message: '🎉 অর্ডার স্ট্যাটাস ও নোট সফলভাবে আপডেট করা হয়েছে!',
+      message: 'Order updated successfully!',
     });
   } catch (error: any) {
     console.error('Order Update Error:', error);
     return NextResponse.json(
-      { error: error.message || 'অর্ডার আপডেট করতে সমস্যা হয়েছে।' },
+      { error: error.message || 'Failed to update order.' },
       { status: 500 }
     );
   }

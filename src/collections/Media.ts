@@ -1,5 +1,6 @@
 // src/collections/Media.ts
 import type { CollectionConfig } from 'payload';
+import { syncTenantMetrics } from '../lib/tenant/syncTenantMetrics';
 
 export const Media: CollectionConfig = {
   slug: 'media',
@@ -39,6 +40,22 @@ export const Media: CollectionConfig = {
           data.tenant = typeof req.user.tenant === 'object' ? req.user.tenant.id : req.user.tenant;
         }
         return data;
+      },
+    ],
+    afterChange: [
+      async ({ doc, req }) => {
+        if (doc?.tenant) {
+          await syncTenantMetrics(req.payload, doc.tenant, 'media');
+        }
+        return doc;
+      },
+    ],
+    afterDelete: [
+      async ({ doc, req }) => {
+        if (doc?.tenant) {
+          await syncTenantMetrics(req.payload, doc.tenant, 'media');
+        }
+        return doc;
       },
     ],
   },

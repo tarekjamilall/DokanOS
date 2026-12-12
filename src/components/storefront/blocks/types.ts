@@ -12,4 +12,6 @@ export interface BlockRenderProps {
   categories?: any[];
   onAddToCart?: (product: { id: string; title: string; price: number; image?: string }) => void;
   onBuyNow?: (product: { id: string; title: string; price: number; image?: string }) => void;
+  onSelectProduct?: (product: any) => void;
+  onSelectCategory?: (categoryName: string) => void;
 }

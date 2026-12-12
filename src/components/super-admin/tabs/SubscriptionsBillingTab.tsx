@@ -3,22 +3,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { StoreTenant } from '../types/super-admin';
-import {
-  Plus,
-  Edit3,
-  Trash2,
-  Calendar,
-  ShieldCheck,
-  X,
-  Check,
-  CreditCard,
-} from 'lucide-react';
+import { Plus, Edit3, Trash2, X, CreditCard, Wallet } from 'lucide-react';
 import {
   getSubscriptionPlansAction,
   saveSubscriptionPlanAction,
   deleteSubscriptionPlanAction,
   updateStoreAccessAndBillingAction,
 } from '@/app/actions/platform-admin-actions';
+import { recordTenantPaymentAction } from '@/app/actions/super-admin';
 
 interface Props {
   stores: StoreTenant[];
@@ -30,7 +22,6 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
   const [stores, setStores] = useState<any[]>(initialStores || []);
   const [loadingPlans, setLoadingPlans] = useState(true);
 
-  // প্ল্যান Create/Edit মোডাল স্টেট
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [planForm, setPlanForm] = useState({
@@ -46,16 +37,24 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
   });
   const [savingPlan, setSavingPlan] = useState(false);
 
-  // স্টোর ম্যানুয়াল অ্যাক্সেস ও কাস্টম বিলিং মোডাল স্টেট
   const [editingStore, setEditingStore] = useState<any | null>(null);
   const [storeAccessForm, setStoreAccessForm] = useState({
-    status: 'active' as 'active' | 'trial' | 'suspended',
+    status: 'active' as 'active' | 'trial' | 'suspended' | 'expired',
     planRef: '',
     manualAccessUntil: '',
     customBillingAmount: '',
     customBillingNote: '',
   });
   const [savingStoreAccess, setSavingStoreAccess] = useState(false);
+
+  const [paymentStore, setPaymentStore] = useState<any | null>(null);
+  const [paymentForm, setPaymentForm] = useState({
+    paidDelta: 0,
+    dueAmount: 0,
+    note: '',
+    newExpiryDate: '',
+  });
+  const [savingPayment, setSavingPayment] = useState(false);
 
   useEffect(() => {
     setStores(initialStores || []);
@@ -120,18 +119,18 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
       setPlanModalOpen(false);
       await loadPlans();
     } catch (err: any) {
-      alert(err.message || 'প্ল্যান সেভ করতে সমস্যা হয়েছে।');
+      alert(err.message || 'Failed to save plan.');
     }
     setSavingPlan(false);
   };
 
   const handleDeletePlan = async (id: string) => {
-    if (!confirm('এই সাবস্ক্রিপশন প্ল্যানটি ডিলিট করতে চান?')) return;
+    if (!confirm('Are you sure you want to delete this subscription plan?')) return;
     try {
       await deleteSubscriptionPlanAction(id);
       await loadPlans();
     } catch {
-      alert('প্ল্যান ডিলিট করতে সমস্যা হয়েছে।');
+      alert('Failed to delete plan.');
     }
   };
 
@@ -139,7 +138,7 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
     setEditingStore(s);
     const currentPlanRefId = typeof s.planRef === 'object' ? s.planRef?.id : s.planRef || '';
     setStoreAccessForm({
-      status: (s.status as 'active' | 'trial' | 'suspended') || 'active',
+      status: (s.status as 'active' | 'trial' | 'suspended' | 'expired') || 'active',
       planRef: currentPlanRefId,
       manualAccessUntil: s.manualAccessUntil ? String(s.manualAccessUntil).slice(0, 10) : '',
       customBillingAmount:
@@ -157,7 +156,7 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
     try {
       const res = await updateStoreAccessAndBillingAction({
         storeId: editingStore.id,
-        status: storeAccessForm.status,
+        status: storeAccessForm.status as any,
         planRef: storeAccessForm.planRef || null,
         manualAccessUntil: storeAccessForm.manualAccessUntil || null,
         customBillingAmount: storeAccessForm.customBillingAmount
@@ -172,9 +171,53 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
         setEditingStore(null);
       }
     } catch (err: any) {
-      alert(err.message || 'আপডেট করতে সমস্যা হয়েছে।');
+      alert(err.message || 'Failed to update store billing.');
     }
     setSavingStoreAccess(false);
+  };
+
+  const openPaymentModal = (s: any) => {
+    setPaymentStore(s);
+    setPaymentForm({
+      paidDelta: Number(s.customBillingAmount) || 0,
+      dueAmount: Number(s.dueAmount) || 0,
+      note: 'Monthly Subscription Renewal',
+      newExpiryDate: s.expiryDate ? String(s.expiryDate).slice(0, 10) : '',
+    });
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentStore) return;
+    setSavingPayment(true);
+    try {
+      const res = await recordTenantPaymentAction(paymentStore.id, {
+        paidDelta: Number(paymentForm.paidDelta) || 0,
+        dueAmount: Number(paymentForm.dueAmount) || 0,
+        note: paymentForm.note,
+        newExpiryDate: paymentForm.newExpiryDate || undefined,
+      });
+      if (res?.success) {
+        setStores((prev) =>
+          prev.map((st) =>
+            st.id === paymentStore.id
+              ? {
+                  ...st,
+                  paidAmount: res.updated.paidAmount,
+                  dueAmount: res.updated.dueAmount,
+                  expiryDate: res.updated.expiryDate,
+                  expiresAt: res.updated.expiryDate || st.expiresAt,
+                  billingHistory: res.updated.billingHistory,
+                }
+              : st
+          )
+        );
+        setPaymentStore(null);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to record payment.');
+    }
+    setSavingPayment(false);
   };
 
   return (
@@ -183,13 +226,14 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
         <div>
           <h2 className="text-lg font-extrabold text-[#42216b]">Subscriptions & Billing</h2>
           <p className="text-xs text-[#898493]">
-            ডাইনামিক প্যাকেজ তৈরি/এডিট, ম্যানুয়াল অ্যাক্সেস ও স্টোর-ভিত্তিক কাস্টম বিলিং নিয়ন্ত্রণ
+            Manage dynamic plans, store renewal dates, paid/due ledger, and manual overrides
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-[#f0ecf6]/70 p-1 rounded-xl border border-[#ece9f0]">
             <button
+              type="button"
               onClick={() => setSubTab('plans')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 subTab === 'plans' ? 'bg-[#42216b] text-[#b8e637]' : 'text-[#898493]'
@@ -198,12 +242,13 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
               Dynamic Plans ({plans.length})
             </button>
             <button
+              type="button"
               onClick={() => setSubTab('stores')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 subTab === 'stores' ? 'bg-[#42216b] text-[#b8e637]' : 'text-[#898493]'
               }`}
             >
-              Store Access & Custom Billing ({stores.length})
+              Store Billing & Ledger ({stores.length})
             </button>
           </div>
 
@@ -214,25 +259,25 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
               className="h-9 px-4 rounded-xl bg-[#42216b] hover:bg-[#5b3488] text-[#b8e637] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>নতুন প্ল্যান</span>
+              <span>New Plan</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* TAB 1: DYNAMIC PLANS CRUD */}
+      {/* TAB 1: DYNAMIC PLANS */}
       {subTab === 'plans' && (
         <>
           {loadingPlans ? (
-            <p className="text-xs text-[#898493]">প্ল্যান লোড হচ্ছে...</p>
+            <p className="text-xs text-[#898493]">Loading plans...</p>
           ) : plans.length === 0 ? (
             <div className="bg-white border border-[#ece9f0] rounded-2xl p-8 text-center space-y-3">
               <CreditCard className="w-8 h-8 text-[#42216b] mx-auto opacity-50" />
               <h3 className="text-sm font-extrabold text-[#282433]">
-                এখনো কোনো ডাইনামিক প্ল্যান তৈরি করা হয়নি
+                No dynamic plans created yet
               </h3>
               <p className="text-xs text-[#898493]">
-                উপরের &ldquo;নতুন প্ল্যান&rdquo; বাটনে ক্লিক করে আপনার পছন্দমতো প্যাকেজ তৈরি করুন।
+                Click &ldquo;New Plan&rdquo; above to create your subscription tiers.
               </p>
             </div>
           ) : (
@@ -244,49 +289,43 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#42216b] uppercase">
+                      <span className="text-xs font-extrabold text-[#42216b] uppercase tracking-wider">
                         {plan.name}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openEditPlanModal(plan)}
-                          className="p-1.5 rounded-lg text-[#42216b] hover:bg-[#f0ecf6] cursor-pointer"
-                          title="এডিট করুন"
+                          className="p-1.5 rounded-lg hover:bg-[#f0ecf6] text-[#42216b] cursor-pointer"
+                          title="Edit Plan"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeletePlan(plan.id)}
-                          className="p-1.5 rounded-lg text-[#d84a56] hover:bg-[#d84a56]/10 cursor-pointer"
-                          title="ডিলিট করুন"
+                          className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 cursor-pointer"
+                          title="Delete Plan"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
-
-                    <div className="text-3xl font-black text-[#282433]">
+                    <div className="text-2xl font-black text-[#282433]">
                       ৳ {Number(plan.priceBDT || 0).toLocaleString()}
-                      <span className="text-xs text-[#898493] font-bold">
-                        {' '}
-                        /{plan.billingCycle === 'yearly' ? 'বছর' : plan.billingCycle === 'lifetime' ? 'লাইফটাইম' : 'মাস'}
+                      <span className="text-xs font-normal text-[#898493]">
+                        /{plan.billingCycle}
                       </span>
                     </div>
-
-                    <div className="text-xs font-bold text-[#169b62]">
-                      {plan.maxProducts} প্রোডাক্টস · {plan.storageLimitMB} MB স্টোরেজ
-                    </div>
-
                     {plan.description && (
                       <p className="text-[11px] text-[#898493]">{plan.description}</p>
                     )}
-                  </div>
-
-                  <div className="pt-3 border-t border-[#ece9f0] flex items-center justify-between text-[11px] text-[#898493]">
-                    <span>{plan.allowCustomDomain ? '✓ কাস্টম ডোমেইন' : '✕ সাবডোমেইন'}</span>
-                    <span>{plan.allowPremiumTemplates ? '✓ প্রিমিয়াম থিম' : 'স্ট্যান্ডার্ড থিম'}</span>
+                    <ul className="pt-2 space-y-1 text-xs text-[#282433] font-semibold">
+                      <li>• Max Products: {plan.maxProducts}</li>
+                      <li>• Storage Limit: {plan.storageLimitMB} MB</li>
+                      <li>• Custom Domain: {plan.allowCustomDomain ? 'Included' : 'No'}</li>
+                      <li>• Premium Themes: {plan.allowPremiumTemplates ? 'Included' : 'No'}</li>
+                    </ul>
                   </div>
                 </div>
               ))}
@@ -295,72 +334,65 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
         </>
       )}
 
-      {/* TAB 2: STORE SUBSCRIPTIONS, MANUAL ACCESS & CUSTOM BILLING */}
+      {/* TAB 2: STORE BILLING & PAID/DUE LEDGER */}
       {subTab === 'stores' && (
         <div className="bg-white border border-[#ece9f0] rounded-2xl overflow-hidden shadow-2xs">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase">
-                  <th className="py-3.5 px-4">স্টোর</th>
-                  <th className="py-3.5 px-4">প্ল্যান</th>
-                  <th className="py-3.5 px-4">স্ট্যাটাস</th>
-                  <th className="py-3.5 px-4">ম্যানুয়াল অ্যাক্সেস মেয়াদ</th>
-                  <th className="py-3.5 px-4">কাস্টম বিলিং</th>
-                  <th className="py-3.5 px-4 text-right">অ্যাকশন</th>
+                <tr className="bg-[#f7f6f9] border-b border-[#ece9f0] text-[11px] font-extrabold text-[#898493] uppercase tracking-wider">
+                  <th className="py-3.5 px-4">Store</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4">Next Renewal</th>
+                  <th className="py-3.5 px-4">Paid (BDT)</th>
+                  <th className="py-3.5 px-4">Due (BDT)</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ece9f0] text-xs">
+              <tbody className="divide-y divide-[#ece9f0] font-semibold">
                 {stores.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#f7f6f9]/50">
-                    <td className="py-3.5 px-4 font-bold text-[#282433]">
-                      <div>{s.name}</div>
-                      <div className="text-[10px] font-mono text-[#898493]">{s.slug}</div>
-                    </td>
+                  <tr key={s.id} className="hover:bg-[#f7f6f9]/60">
                     <td className="py-3.5 px-4">
-                      <span className="font-bold text-[#42216b]">
-                        {s.planSummary || s.planType || 'Custom'}
-                      </span>
+                      <div className="font-bold text-[#282433]">{s.name}</div>
+                      <div className="text-[11px] text-[#898493] font-mono">{s.slug}</div>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 capitalize">
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
                           s.status === 'active'
-                            ? 'bg-[#169b62]/15 text-[#169b62]'
-                            : s.status === 'trial'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-[#d84a56]/15 text-[#d84a56]'
+                            ? 'bg-[#169b62]/10 text-[#169b62]'
+                            : s.status === 'expired'
+                              ? 'bg-[#d84a56]/10 text-[#d84a56]'
+                              : 'bg-[#d98b18]/10 text-[#d98b18]'
                         }`}
                       >
-                        {s.status}
+                        {s.status || 'active'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px]">
-                      {s.manualAccessUntil ? String(s.manualAccessUntil).slice(0, 10) : '—'}
+                    <td className="py-3.5 px-4 font-mono text-[#282433]">
+                      {s.expiresAt ? String(s.expiresAt).slice(0, 10) : 'Not Set'}
                     </td>
-                    <td className="py-3.5 px-4">
-                      {s.customBillingAmount ? (
-                        <div>
-                          <span className="font-bold text-[#282433]">
-                            ৳ {Number(s.customBillingAmount).toLocaleString()}
-                          </span>
-                          {s.customBillingNote && (
-                            <span className="block text-[10px] text-[#898493]">
-                              {s.customBillingNote}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-[#898493]">স্ট্যান্ডার্ড</span>
-                      )}
+                    <td className="py-3.5 px-4 font-mono text-[#169b62] font-bold">
+                      ৳ {Number(s.paidAmount || 0).toLocaleString()}
                     </td>
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 font-mono text-[#d84a56] font-bold">
+                      ৳ {Number(s.dueAmount || 0).toLocaleString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openPaymentModal(s)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#169b62]/10 hover:bg-[#169b62] text-[#169b62] hover:text-white text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Wallet className="w-3 h-3" />
+                        <span>Record Payment</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => openStoreBillingModal(s)}
-                        className="px-3 py-1.5 rounded-xl bg-[#42216b] text-[#b8e637] text-[11px] font-bold cursor-pointer hover:bg-[#5b3488]"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#ece9f0] hover:bg-[#f7f6f9] text-[11px] font-bold text-[#42216b] cursor-pointer"
                       >
-                        অ্যাক্সেস ও বিলিং
+                        Access Override
                       </button>
                     </td>
                   </tr>
@@ -371,281 +403,282 @@ export default function SubscriptionsBillingTab({ stores: initialStores }: Props
         </div>
       )}
 
-      {/* MODAL 1: CREATE / EDIT PLAN */}
+      {/* Plan Create/Edit Modal */}
       {planModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSavePlan}
-            className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#ece9f0] pb-3">
-              <h3 className="text-sm font-extrabold text-[#42216b]">
-                {editingPlanId ? 'সাবস্ক্রিপশন প্ল্যান এডিট করুন' : 'নতুন সাবস্ক্রিপশন প্ল্যান তৈরি করুন'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPlanModalOpen(false)}
-                className="p-1 text-[#898493] hover:text-[#282433] cursor-pointer"
-              >
+          <div className="bg-white rounded-2xl w-full max-w-md border border-[#ece9f0] shadow-xl overflow-hidden">
+            <div className="p-4 bg-[#42216b] text-white flex items-center justify-between text-xs font-extrabold">
+              <span>{editingPlanId ? 'Edit Subscription Plan' : 'Create New Plan'}</span>
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold mb-1">প্ল্যান নাম *</label>
-                <input
-                  type="text"
-                  required
-                  value={planForm.name}
-                  onChange={(e) =>
-                    setPlanForm({
-                      ...planForm,
-                      name: e.target.value,
-                      slug: editingPlanId
-                        ? planForm.slug
-                        : e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-                    })
-                  }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-bold outline-none"
-                />
+            <form onSubmit={handleSavePlan} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Plan Name</label>
+                  <input
+                    required
+                    value={planForm.name}
+                    onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Slug</label>
+                  <input
+                    required
+                    value={planForm.slug}
+                    onChange={(e) => setPlanForm({ ...planForm, slug: e.target.value })}
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">স্লাগ *</label>
-                <input
-                  type="text"
-                  required
-                  value={planForm.slug}
-                  onChange={(e) => setPlanForm({ ...planForm, slug: e.target.value })}
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Price (BDT)</label>
+                  <input
+                    type="number"
+                    value={planForm.priceBDT}
+                    onChange={(e) => setPlanForm({ ...planForm, priceBDT: Number(e.target.value) })}
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Billing Cycle</label>
+                  <select
+                    value={planForm.billingCycle}
+                    onChange={(e) => setPlanForm({ ...planForm, billingCycle: e.target.value as any })}
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                    <option value="lifetime">Lifetime</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">মূল্য (BDT)</label>
-                <input
-                  type="number"
-                  value={planForm.priceBDT}
-                  onChange={(e) => setPlanForm({ ...planForm, priceBDT: Number(e.target.value) })}
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Max Products</label>
+                  <input
+                    type="number"
+                    value={planForm.maxProducts}
+                    onChange={(e) => setPlanForm({ ...planForm, maxProducts: Number(e.target.value) })}
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#898493] mb-1">Storage (MB)</label>
+                  <input
+                    type="number"
+                    value={planForm.storageLimitMB}
+                    onChange={(e) =>
+                      setPlanForm({ ...planForm, storageLimitMB: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">বিলিং সাইকেল</label>
-                <select
-                  value={planForm.billingCycle}
-                  onChange={(e) =>
-                    setPlanForm({ ...planForm, billingCycle: e.target.value as any })
-                  }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-bold outline-none"
+              <div className="flex items-center gap-4 pt-1">
+                <label className="flex items-center gap-1.5 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={planForm.allowCustomDomain}
+                    onChange={(e) =>
+                      setPlanForm({ ...planForm, allowCustomDomain: e.target.checked })
+                    }
+                  />
+                  <span>Custom Domain</span>
+                </label>
+                <label className="flex items-center gap-1.5 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={planForm.allowPremiumTemplates}
+                    onChange={(e) =>
+                      setPlanForm({ ...planForm, allowPremiumTemplates: e.target.checked })
+                    }
+                  />
+                  <span>Premium Themes</span>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPlanModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-[#ece9f0] font-bold cursor-pointer"
                 >
-                  <option value="monthly">মাসিক (Monthly)</option>
-                  <option value="yearly">বাৎসরিক (Yearly)</option>
-                  <option value="lifetime">লাইফটাইম</option>
-                </select>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPlan}
+                  className="px-4 py-2 rounded-lg bg-[#42216b] text-[#b8e637] font-extrabold cursor-pointer"
+                >
+                  {savingPlan ? 'Saving...' : 'Save Plan'}
+                </button>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">সর্বোচ্চ প্রোডাক্ট</label>
-                <input
-                  type="number"
-                  value={planForm.maxProducts}
-                  onChange={(e) =>
-                    setPlanForm({ ...planForm, maxProducts: Number(e.target.value) })
-                  }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">স্টোরেজ (MB)</label>
-                <input
-                  type="number"
-                  value={planForm.storageLimitMB}
-                  onChange={(e) =>
-                    setPlanForm({ ...planForm, storageLimitMB: Number(e.target.value) })
-                  }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 text-xs font-bold">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={planForm.allowCustomDomain}
-                  onChange={(e) =>
-                    setPlanForm({ ...planForm, allowCustomDomain: e.target.checked })
-                  }
-                />
-                <span>কাস্টম ডোমেইন</span>
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={planForm.allowPremiumTemplates}
-                  onChange={(e) =>
-                    setPlanForm({ ...planForm, allowPremiumTemplates: e.target.checked })
-                  }
-                />
-                <span>প্রিমিয়াম থিম</span>
-              </label>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold mb-1">সংক্ষিপ্ত বিবরণ</label>
-              <textarea
-                rows={2}
-                value={planForm.description}
-                onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
-                className="w-full p-2.5 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs outline-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPlanModalOpen(false)}
-                className="h-9 px-4 rounded-xl border border-[#ece9f0] text-xs font-bold cursor-pointer"
-              >
-                বাতিল
-              </button>
-              <button
-                type="submit"
-                disabled={savingPlan}
-                className="h-9 px-5 rounded-xl bg-[#42216b] text-[#b8e637] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>{savingPlan ? 'সেভ হচ্ছে...' : 'সেভ করুন'}</span>
-              </button>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* MODAL 2: MANUAL ACCESS OVERRIDE & CUSTOM BILLING */}
+      {/* Store Access Override Modal */}
       {editingStore && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveStoreAccess}
-            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#ece9f0] pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-[#42216b] flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>{editingStore.name}</span>
-                </h3>
-                <span className="text-[11px] text-[#898493]">
-                  প্ল্যান, ম্যানুয়াল অ্যাক্সেস ও কাস্টম বিলিং সেট করুন
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingStore(null)}
-                className="p-1 text-[#898493] cursor-pointer"
-              >
+          <div className="bg-white rounded-2xl w-full max-w-md border border-[#ece9f0] shadow-xl overflow-hidden">
+            <div className="p-4 bg-[#42216b] text-white flex items-center justify-between text-xs font-extrabold">
+              <span>Access Override — {editingStore.name}</span>
+              <button type="button" onClick={() => setEditingStore(null)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="space-y-3">
+            <form onSubmit={handleSaveStoreAccess} className="p-5 space-y-3 text-xs">
               <div>
-                <label className="block text-[11px] font-bold mb-1">স্টোর স্ট্যাটাস</label>
+                <label className="block font-bold text-[#898493] mb-1">Status</label>
                 <select
                   value={storeAccessForm.status}
                   onChange={(e) =>
                     setStoreAccessForm({ ...storeAccessForm, status: e.target.value as any })
                   }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-bold outline-none"
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
                 >
-                  <option value="active">Active (চালু)</option>
-                  <option value="trial">Trial (ট্রায়াল)</option>
-                  <option value="suspended">Suspended (বন্ধ)</option>
+                  <option value="active">Active</option>
+                  <option value="trial">Trial</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="expired">Expired</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-[11px] font-bold mb-1">
-                  ডাইনামিক প্ল্যান (ম্যানুয়াল অ্যাক্সেস দিতে চাইলে ফাঁকা রাখুন)
-                </label>
-                <select
-                  value={storeAccessForm.planRef}
-                  onChange={(e) =>
-                    setStoreAccessForm({ ...storeAccessForm, planRef: e.target.value })
-                  }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-bold outline-none"
-                >
-                  <option value="">-- কোনো প্ল্যান ছাড়া (Manual Access) --</option>
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (৳{p.priceBDT})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold mb-1 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#42216b]" />
-                  <span>প্ল্যান ছাড়াই নির্দিষ্ট তারিখ পর্যন্ত অ্যাক্সেস চালু রাখুন</span>
-                </label>
+                <label className="block font-bold text-[#898493] mb-1">Manual Access Until</label>
                 <input
                   type="date"
                   value={storeAccessForm.manualAccessUntil}
                   onChange={(e) =>
                     setStoreAccessForm({ ...storeAccessForm, manualAccessUntil: e.target.value })
                   }
-                  className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
                 />
               </div>
+              <div>
+                <label className="block font-bold text-[#898493] mb-1">Custom Billing Amount (BDT)</label>
+                <input
+                  type="number"
+                  value={storeAccessForm.customBillingAmount}
+                  onChange={(e) =>
+                    setStoreAccessForm({ ...storeAccessForm, customBillingAmount: e.target.value })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#898493] mb-1">Note</label>
+                <input
+                  type="text"
+                  value={storeAccessForm.customBillingNote}
+                  onChange={(e) =>
+                    setStoreAccessForm({ ...storeAccessForm, customBillingNote: e.target.value })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingStore(null)}
+                  className="px-4 py-2 rounded-lg border border-[#ece9f0] font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingStoreAccess}
+                  className="px-4 py-2 rounded-lg bg-[#42216b] text-[#b8e637] font-extrabold cursor-pointer"
+                >
+                  {savingStoreAccess ? 'Saving...' : 'Update Access'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-              <div className="grid grid-cols-2 gap-2.5">
+      {/* Record Payment Modal */}
+      {paymentStore && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md border border-[#ece9f0] shadow-xl overflow-hidden">
+            <div className="p-4 bg-[#42216b] text-white flex items-center justify-between text-xs font-extrabold">
+              <span>Record Payment — {paymentStore.name}</span>
+              <button type="button" onClick={() => setPaymentStore(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleRecordPayment} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold mb-1">কাস্টম বিল (BDT)</label>
+                  <label className="block font-bold text-[#898493] mb-1">Amount Paid Now (BDT)</label>
                   <input
                     type="number"
-                    placeholder="যেমন: 2500"
-                    value={storeAccessForm.customBillingAmount}
+                    min={0}
+                    required
+                    value={paymentForm.paidDelta}
                     onChange={(e) =>
-                      setStoreAccessForm({
-                        ...storeAccessForm,
-                        customBillingAmount: e.target.value,
-                      })
+                      setPaymentForm({ ...paymentForm, paidDelta: Number(e.target.value) })
                     }
-                    className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs font-mono outline-none"
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold mb-1">বিলিং নোট</label>
+                  <label className="block font-bold text-[#898493] mb-1">Remaining Due (BDT)</label>
                   <input
-                    type="text"
-                    placeholder="যেমন: ৩ মাসের চুক্তি"
-                    value={storeAccessForm.customBillingNote}
+                    type="number"
+                    min={0}
+                    required
+                    value={paymentForm.dueAmount}
                     onChange={(e) =>
-                      setStoreAccessForm({ ...storeAccessForm, customBillingNote: e.target.value })
+                      setPaymentForm({ ...paymentForm, dueAmount: Number(e.target.value) })
                     }
-                    className="w-full h-9 px-3 rounded-xl border border-[#ece9f0] bg-[#f7f6f9] text-xs outline-none"
+                    className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingStore(null)}
-                className="h-9 px-4 rounded-xl border border-[#ece9f0] text-xs font-bold cursor-pointer"
-              >
-                বাতিল
-              </button>
-              <button
-                type="submit"
-                disabled={savingStoreAccess}
-                className="h-9 px-5 rounded-xl bg-[#42216b] text-[#b8e637] text-xs font-extrabold cursor-pointer"
-              >
-                {savingStoreAccess ? 'আপডেট হচ্ছে...' : 'সেভ ও অ্যাক্সেস চালু করুন'}
-              </button>
-            </div>
-          </form>
+              <div>
+                <label className="block font-bold text-[#898493] mb-1">New Expiry / Renewal Date</label>
+                <input
+                  type="date"
+                  value={paymentForm.newExpiryDate}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, newExpiryDate: e.target.value })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#898493] mb-1">Payment Note / TrxID</label>
+                <input
+                  type="text"
+                  value={paymentForm.note}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, note: e.target.value })}
+                  className="w-full h-9 px-3 rounded-lg border border-[#ece9f0]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPaymentStore(null)}
+                  className="px-4 py-2 rounded-lg border border-[#ece9f0] font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPayment}
+                  className="px-4 py-2 rounded-lg bg-[#169b62] text-white font-extrabold cursor-pointer"
+                >
+                  {savingPayment ? 'Recording...' : 'Save Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
